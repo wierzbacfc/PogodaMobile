@@ -46,16 +46,19 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease -Pandroid.injected.signing.store.file=app/debug.keystore -Pandroid.injected.signing.store.password=android -Pandroid.injected.signing.key.alias=androiddebugkey -Pandroid.injected.signing.key.password=android || ./gradlew assembleDebug
+          if [ ! -f app/debug.keystore ]; then
+            keytool -genkeypair -v -storetype PKCS12 -keystore app/debug.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          ./gradlew assembleRelease \
+            -Pandroid.injected.signing.store.file="$PWD/app/debug.keystore" \
+            -Pandroid.injected.signing.store.password=android \
+            -Pandroid.injected.signing.key.alias=androiddebugkey \
+            -Pandroid.injected.signing.key.password=android
 
       - name: Collect APK artifact
         run: |
           mkdir -p apk-out
-          if [ -f android/app/build/outputs/apk/release/app-release.apk ]; then
-            cp android/app/build/outputs/apk/release/app-release.apk apk-out/Pogoda-Android.apk
-          else
-            cp android/app/build/outputs/apk/debug/app-debug.apk apk-out/Pogoda-Android.apk
-          fi
+          cp android/app/build/outputs/apk/release/app-release.apk apk-out/Pogoda-Android.apk
 
       - name: Upload Pogoda APK
         uses: actions/upload-artifact@v4

@@ -1,25 +1,69 @@
 {
   "expo": {
-    "name": "PogodaMobile",
-    "slug": "PogodaMobile",
+    "name": "Pogoda",
+    "slug": "pogoda-mobile",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#090d18",
     "ios": {
       "supportsTablet": true
     },
     "android": {
+      "package": "com.wierzbacfc.pogodamobile",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#0c1424",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION"
+      ],
       "predictiveBackGestureEnabled": false
     },
     "web": {
-      "favicon": "./assets/favicon.png"
-    }
+      "favicon": "./assets/favicon.png",
+      "bundler": "metro"
+    },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Aplikacja Pogoda używa lokalizacji GPS do pokazywania pogody dla Twojego miejsca oraz na widżetach."
+        }
+      ],
+      [
+        "react-native-android-widget",
+        {
+          "widgets": [
+            {
+              "name": "PogodaLiveIcon",
+              "label": "Pogoda 1×1 (Żywa ikona)",
+              "description": "Aktualna temperatura i przeszklona ikona z kolorem zależnym od pogody.",
+              "minWidth": "56dp",
+              "minHeight": "56dp",
+              "targetCellWidth": 1,
+              "targetCellHeight": 1,
+              "resizeMode": "none",
+              "updatePeriodMillis": 1800000
+            },
+            {
+              "name": "PogodaChart",
+              "label": "Pogoda 4×2 (Wykres)",
+              "description": "10-godzinny wykres temperatury, odczuwalnej, opadów, mgły i wiatru z dynamicznym kolorem aury.",
+              "minWidth": "250dp",
+              "minHeight": "110dp",
+              "targetCellWidth": 4,
+              "targetCellHeight": 2,
+              "resizeMode": "horizontal|vertical",
+              "updatePeriodMillis": 1800000
+            }
+          ]
+        }
+      ]
+    ]
   }
 }

@@ -1,7 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Keyboard,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -9,97 +11,306 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Weather3DIcon } from '../icons/Weather3DIcon';
 import { searchCity } from '../lib/api';
-import type { GeocodingResult, SavedLocation } from '../lib/types';
+import { cityKey } from '../lib/storage';
+import type { GeocodingResult, SavedLocation, WeatherResult } from '../lib/types';
+import { formatForecastDateTime, getCurrentHourIndex, getDailyIndexForDate, getDateKeyFromHour } from '../lib/utils';
+import { getWeatherInfo } from '../lib/weather-codes';
+import { Icon } from './Icon';
+
+export interface CityStatus {
+  loading: boolean;
+  failed: boolean;
+}
 
 interface CityModalProps {
   visible: boolean;
   onClose: () => void;
-  gpsLocation: SavedLocation;
-  activeLocation: SavedLocation;
-  savedCities: SavedLocation[];
-  onSelectLocation: (loc: SavedLocation) => void;
-  onRefreshGps: () => void;
-  onAddCity: (loc: SavedLocation) => void;
-  onRemoveCity: (name: string) => void;
+  cities: SavedLocation[];
+  weatherMap: Record<string, WeatherResult | undefined>;
+  statusMap: Record<string, CityStatus | undefined>;
+  activeIndex: number;
   gpsBusy: boolean;
+  onSelectIndex: (index: number) => void;
+  onDeleteCity: (index: number) => void;
+  onAddCity: (loc: SavedLocation) => void;
+  onRetryGps: () => void;
+  onOpenSettings: () => void;
+}
+
+function lastHourWithData(weather: WeatherResult): number {
+  const { time, temperature_2m } = weather.hourly;
+  const now = Date.now();
+  let best = -1;
+  for (let i = 0; i < time.length; i++) {
+    if (temperature_2m[i] == null) continue;
+    if (new Date(time[i]).getTime() <= now + 86400000) best = i;
+  }
+  return best;
+}
+
+function CityCard({
+  city,
+  weather,
+  status,
+  isActive,
+  onSelect,
+  onDelete,
+  onRetryGps,
+  gpsBusy,
+}: {
+  city: SavedLocation;
+  weather?: WeatherResult;
+  status?: CityStatus;
+  isActive: boolean;
+  onSelect: () => void;
+  onDelete: () => void;
+  onRetryGps: () => void;
+  gpsBusy: boolean;
+}) {
+  const isGps = city.source === 'gps' || city.source === 'default';
+  const loading = status?.loading ?? !weather;
+  const currentIdx = weather ? getCurrentHourIndex(weather.hourly.time, weather.timezone) : -1;
+  const sampleIdx = currentIdx >= 0 ? currentIdx : weather ? lastHourWithData(weather) : -1;
+  const sampleTime = sampleIdx >= 0 ? weather?.hourly.time[sampleIdx] : undefined;
+  const isDay = sampleIdx >= 0 ? weather?.hourly.is_day[sampleIdx] === 1 : true;
+  const code = sampleIdx >= 0 ? weather?.hourly.weathercode[sampleIdx] : undefined;
+  const info = code === undefined ? null : getWeatherInfo(code, isDay);
+  const temp = sampleIdx >= 0 ? weather?.hourly.temperature_2m[sampleIdx] : null;
+  const dIdx = weather && sampleTime ? getDailyIndexForDate(weather.daily, getDateKeyFromHour(sampleTime)) : -1;
+  const maxT = dIdx >= 0 ? weather?.daily.temperature_2m_max[dIdx] : null;
+  const minT = dIdx >= 0 ? weather?.daily.temperature_2m_min[dIdx] : null;
+  const savedLabel = currentIdx < 0 && sampleTime ? `Ostatni zapis · ${formatForecastDateTime(sampleTime)}` : '';
+
+  const subtitle = isGps
+    ? city.source === 'gps'
+      ? 'Pozycja GPS'
+      : 'Lokalizacja domyślna'
+    : [city.admin1, city.countryCode].filter(Boolean).join(', ');
+
+  const inner = (
+    <>
+      {isActive ? <View style={styles.activeBar} /> : null}
+
+      <View style={styles.topRow}>
+        <View style={styles.leftCol}>
+          <View style={styles.nameRow}>
+            <View style={[styles.pinBox, isGps && styles.pinBoxGps]}>
+              <Icon
+                name={isGps ? 'navigation-2' : 'map-pin'}
+                size={14}
+                color={isGps ? '#60a5fa' : '#a1a1aa'}
+                fill={isGps ? 'rgba(96,165,250,0.3)' : 'none'}
+                strokeWidth={2.2}
+              />
+            </View>
+            <Text style={styles.cityName} numberOfLines={1}>
+              {city.name}
+            </Text>
+          </View>
+          <Text style={styles.subtitle} numberOfLines={1}>
+            {subtitle}
+          </Text>
+        </View>
+
+        <View style={styles.rightCol}>
+          {code !== undefined ? (
+            <Weather3DIcon code={code} isDay={isDay} size={50} />
+          ) : loading ? (
+            <View style={styles.iconSkeleton} />
+          ) : null}
+          {temp != null ? (
+            <View style={styles.tempWrap}>
+              <Text style={styles.temp}>{Math.round(temp)}</Text>
+              <Text style={styles.tempDeg}>°</Text>
+            </View>
+          ) : loading ? (
+            <View style={styles.tempSkeleton} />
+          ) : (
+            <Text style={styles.noTemp}>—</Text>
+          )}
+        </View>
+      </View>
+
+      <View style={styles.bottomRow}>
+        <View style={styles.condWrap}>
+          <Text style={styles.cond} numberOfLines={1}>
+            {info?.label || (loading ? 'Ładowanie…' : 'Brak danych')}
+          </Text>
+          {maxT != null || minT != null ? (
+            <>
+              <Text style={styles.sep}>•</Text>
+              <Text style={styles.maxT}>↑ {maxT == null ? '—' : `${Math.round(maxT)}°`}</Text>
+              <Text style={styles.minT}>↓ {minT == null ? '—' : `${Math.round(minT)}°`}</Text>
+            </>
+          ) : null}
+        </View>
+
+        {isGps ? (
+          <Pressable
+            onPress={onRetryGps}
+            disabled={gpsBusy}
+            style={[styles.gpsBtn, gpsBusy && { opacity: 0.6 }]}
+            accessibilityLabel="Odśwież lokalizację GPS"
+          >
+            {gpsBusy ? (
+              <ActivityIndicator size="small" color="#93c5fd" />
+            ) : (
+              <Icon name="navigation-2" size={12} color="#60a5fa" strokeWidth={2.2} />
+            )}
+            <Text style={styles.gpsBtnText}>Odśwież GPS</Text>
+          </Pressable>
+        ) : (
+          <Pressable
+            onPress={onDelete}
+            style={styles.removeBtn}
+            accessibilityLabel={`Usuń miasto ${city.name}`}
+            hitSlop={6}
+          >
+            <Icon name="trash-2" size={15} color="#a1a1aa" strokeWidth={2.2} />
+          </Pressable>
+        )}
+      </View>
+      {savedLabel ? <Text style={styles.savedLabel}>{savedLabel}</Text> : null}
+    </>
+  );
+
+  return (
+    <Pressable
+      onPress={onSelect}
+      accessibilityLabel={`Wybierz miasto ${city.name}${subtitle ? `, ${subtitle}` : ''}`}
+      style={({ pressed }) => [styles.card, isActive ? styles.cardActive : styles.cardIdle, pressed && { opacity: 0.88 }]}
+    >
+      {isActive ? (
+        <LinearGradient
+          colors={['rgba(23,37,84,0.55)', 'rgba(24,24,27,0.85)', 'rgba(24,24,27,0.92)']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={StyleSheet.absoluteFill}
+          pointerEvents="none"
+        />
+      ) : null}
+      {inner}
+    </Pressable>
+  );
 }
 
 export function CityModal({
   visible,
   onClose,
-  gpsLocation,
-  activeLocation,
-  savedCities,
-  onSelectLocation,
-  onRefreshGps,
-  onAddCity,
-  onRemoveCity,
+  cities,
+  weatherMap,
+  statusMap,
+  activeIndex,
   gpsBusy,
+  onSelectIndex,
+  onDeleteCity,
+  onAddCity,
+  onRetryGps,
+  onOpenSettings,
 }: CityModalProps) {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<GeocodingResult[]>([]);
   const [searching, setSearching] = useState(false);
+  const [searchFailed, setSearchFailed] = useState(false);
+  const sheetRef = useRef<React.ComponentRef<typeof View>>(null);
+  const [kbShift, setKbShift] = useState(0);
+
+  // Lift the sheet above the keyboard only when the system did not resize the window itself.
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const show = Keyboard.addListener('keyboardDidShow', e => {
+      const kbTop = e.endCoordinates.screenY;
+      setTimeout(() => {
+        sheetRef.current?.measureInWindow((_x, y, _w, h) => {
+          setKbShift(Math.max(0, Math.round(y + h - kbTop)));
+        });
+      }, 150);
+    });
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKbShift(0));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+
+  const trimmed = query.trim();
+  const hasSearchQuery = trimmed.length >= 2;
 
   useEffect(() => {
-    if (!visible) {
-      setQuery('');
-      setResults([]);
-      return;
-    }
-  }, [visible]);
-
-  useEffect(() => {
-    const trimmed = query.trim();
-    if (trimmed.length < 2) {
-      setResults([]);
-      return;
-    }
+    if (!hasSearchQuery) return;
+    let cancelled = false;
     const timer = setTimeout(async () => {
+      if (cancelled) return;
       setSearching(true);
+      setSearchFailed(false);
       try {
         const list = await searchCity(trimmed);
-        setResults(list);
+        if (!cancelled) setResults(list);
       } catch {
-        setResults([]);
+        if (!cancelled) {
+          setResults([]);
+          setSearchFailed(true);
+        }
       } finally {
-        setSearching(false);
+        if (!cancelled) setSearching(false);
       }
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [query]);
+    }, 350);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [trimmed, hasSearchQuery]);
+
+  const reset = () => {
+    setQuery('');
+    setResults([]);
+    setSearching(false);
+    setSearchFailed(false);
+  };
+  const handleClose = () => {
+    reset();
+    onClose();
+  };
+
+  const visibleResults = hasSearchQuery ? results : [];
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={handleClose}>
       <View style={styles.backdrop}>
-        <View style={styles.sheet}>
-          <View style={styles.header}>
-            <Text style={styles.title}>Lokalizacje</Text>
-            <Pressable onPress={onClose} style={styles.closeBtn}>
-              <Text style={styles.closeText}>Zamknij</Text>
-            </Pressable>
+        <Pressable style={StyleSheet.absoluteFill} onPress={handleClose} accessibilityLabel="Zamknij listę miast" />
+        <View
+          ref={sheetRef}
+          style={[styles.sheet, kbShift > 0 && { transform: [{ translateY: -kbShift }] }]}
+          accessibilityLabel="Lista miast"
+        >
+          <Pressable onPress={handleClose} style={styles.handleZone} accessibilityLabel="Zamknij">
+            <View style={styles.handle} />
+          </Pressable>
+
+          <View style={styles.titleRow}>
+            <Text style={styles.title}>
+              {hasSearchQuery ? 'Wyniki wyszukiwania' : `Moje lokalizacje (${cities.length})`}
+            </Text>
+            <Text style={styles.hint}>{hasSearchQuery ? 'Wybierz miasto, aby dodać' : 'Przeciągnij w dół / Cofnij'}</Text>
           </View>
 
-          <TextInput
-            value={query}
-            onChangeText={setQuery}
-            placeholder="Wpisz miasto (np. Poznań, Gdańsk)..."
-            placeholderTextColor="#71717a"
-            style={styles.input}
-          />
-
-          <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
-            {searching ? <ActivityIndicator color="#38bdf8" style={{ marginVertical: 12 }} /> : null}
-
-            {results.length > 0 ? (
-              <View style={styles.section}>
-                <Text style={styles.sectionLabel}>Wyniki wyszukiwania</Text>
-                {results.map(item => (
+          <ScrollView
+            style={styles.scroll}
+            contentContainerStyle={styles.scrollContent}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            {hasSearchQuery ? (
+              <>
+                {visibleResults.map(item => (
                   <Pressable
                     key={item.id}
-                    style={styles.cityRow}
+                    style={({ pressed }) => [styles.resultRow, pressed && styles.resultPressed]}
                     onPress={() => {
-                      const loc: SavedLocation = {
+                      onAddCity({
                         name: item.name,
                         latitude: item.latitude,
                         longitude: item.longitude,
@@ -107,76 +318,88 @@ export function CityModal({
                         updatedAt: Date.now(),
                         admin1: item.admin1,
                         countryCode: item.country_code,
-                      };
-                      onAddCity(loc);
-                      onSelectLocation(loc);
-                      onClose();
+                      });
+                      reset();
                     }}
                   >
-                    <View>
-                      <Text style={styles.cityName}>{item.name}</Text>
-                      <Text style={styles.citySub}>
+                    <View style={styles.resultIcon}>
+                      <Icon name="map-pin" size={15} color="#60a5fa" strokeWidth={2.2} />
+                    </View>
+                    <View style={styles.resultText}>
+                      <Text style={styles.resultName} numberOfLines={1}>
+                        {item.name}
+                      </Text>
+                      <Text style={styles.resultSub} numberOfLines={1}>
                         {[item.admin1, item.country].filter(Boolean).join(', ')}
                       </Text>
                     </View>
-                    <Text style={styles.addTag}>+ Wybierz</Text>
-                  </Pressable>
-                ))}
-              </View>
-            ) : null}
-
-            <View style={styles.section}>
-              <Text style={styles.sectionLabel}>Lokalizacja GPS (używana przez widżety)</Text>
-              <Pressable
-                style={[
-                  styles.cityRow,
-                  activeLocation.source === gpsLocation.source &&
-                    activeLocation.name === gpsLocation.name &&
-                    styles.cityRowActive,
-                ]}
-                onPress={() => {
-                  onSelectLocation(gpsLocation);
-                  onClose();
-                }}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.cityName}>📍 {gpsLocation.name}</Text>
-                  <Text style={styles.citySub}>
-                    {gpsLocation.source === 'gps'
-                      ? 'Ostatnia pozycja GPS z telefonu'
-                      : 'Domyślna lokalizacja (odśwież GPS)'}
-                  </Text>
-                </View>
-                <Pressable onPress={onRefreshGps} style={styles.gpsBtn} disabled={gpsBusy}>
-                  <Text style={styles.gpsBtnText}>{gpsBusy ? '...' : 'Odśwież GPS'}</Text>
-                </Pressable>
-              </Pressable>
-            </View>
-
-            {savedCities.length > 0 ? (
-              <View style={styles.section}>
-                <Text style={styles.sectionLabel}>Zapisane miasta</Text>
-                {savedCities.map(city => (
-                  <Pressable
-                    key={`${city.name}-${city.latitude}`}
-                    style={[styles.cityRow, activeLocation.name === city.name && styles.cityRowActive]}
-                    onPress={() => {
-                      onSelectLocation(city);
-                      onClose();
-                    }}
-                  >
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.cityName}>{city.name}</Text>
-                      {city.admin1 ? <Text style={styles.citySub}>{city.admin1}</Text> : null}
+                    <View style={styles.plusBtn}>
+                      <Icon name="plus" size={14} color="#60a5fa" strokeWidth={2.4} />
                     </View>
-                    <Pressable onPress={() => onRemoveCity(city.name)} style={styles.removeBtn}>
-                      <Text style={styles.removeText}>Usuń</Text>
-                    </Pressable>
                   </Pressable>
                 ))}
-              </View>
-            ) : null}
+                {!searching && !searchFailed && visibleResults.length === 0 ? (
+                  <Text style={styles.emptyText}>Nie znaleziono miast pasujących do „{trimmed}”</Text>
+                ) : null}
+                {searchFailed ? <Text style={styles.errorText}>Wystąpił błąd podczas wyszukiwania</Text> : null}
+              </>
+            ) : (
+              cities.map((city, index) => {
+                const key = cityKey(city);
+                return (
+                  <CityCard
+                    key={`${key}-${index}`}
+                    city={city}
+                    weather={weatherMap[key]}
+                    status={statusMap[key]}
+                    isActive={index === activeIndex}
+                    gpsBusy={gpsBusy}
+                    onSelect={() => {
+                      onSelectIndex(index);
+                      handleClose();
+                    }}
+                    onDelete={() => onDeleteCity(index)}
+                    onRetryGps={onRetryGps}
+                  />
+                );
+              })
+            )}
           </ScrollView>
+
+          <View style={styles.actionsRow}>
+            <View style={styles.inputWrap}>
+              <Icon name="search" size={16} color="#a1a1aa" strokeWidth={2.2} />
+              <TextInput
+                value={query}
+                onChangeText={setQuery}
+                placeholder="Szukaj miasta..."
+                placeholderTextColor="#71717a"
+                style={styles.input}
+                autoCorrect={false}
+                autoCapitalize="words"
+              />
+              {searching ? (
+                <ActivityIndicator size="small" color="#60a5fa" />
+              ) : query.length > 0 ? (
+                <Pressable onPress={() => setQuery('')} hitSlop={8} accessibilityLabel="Wyczyść wyszukiwanie">
+                  <Icon name="x" size={14} color="#a1a1aa" strokeWidth={2.4} />
+                </Pressable>
+              ) : null}
+            </View>
+            <Pressable
+              onPress={() => {
+                handleClose();
+                onOpenSettings();
+              }}
+              style={styles.squareBtn}
+              accessibilityLabel="Ustawienia"
+            >
+              <Icon name="settings" size={18} color="#a1a1aa" strokeWidth={2.1} />
+            </Pressable>
+            <Pressable onPress={handleClose} style={styles.squareBtn} accessibilityLabel="Zamknij">
+              <Icon name="x" size={18} color="#a1a1aa" strokeWidth={2.1} />
+            </Pressable>
+          </View>
         </View>
       </View>
     </Modal>
@@ -186,117 +409,350 @@ export function CityModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.68)',
+    backgroundColor: 'rgba(0,0,0,0.65)',
     justifyContent: 'flex-end',
   },
   sheet: {
-    maxHeight: '84%',
-    backgroundColor: '#111827',
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.14)',
-    padding: 16,
+    maxHeight: '88%',
+    width: '100%',
+    maxWidth: 420,
+    alignSelf: 'center',
+    backgroundColor: 'rgba(24,24,27,0.97)',
+    borderTopLeftRadius: 32,
+    borderTopRightRadius: 32,
+    borderTopWidth: 1,
+    borderColor: 'rgba(255,255,255,0.15)',
+    paddingTop: 4,
+    paddingBottom: 20,
+    paddingHorizontal: 16,
+    gap: 12,
+    shadowColor: '#000000',
+    shadowOpacity: 0.8,
+    shadowRadius: 24,
+    shadowOffset: { width: 0, height: -10 },
+    elevation: 24,
   },
-  header: {
+  handleZone: {
+    alignSelf: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 40,
+  },
+  handle: {
+    width: 48,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: 'rgba(161,161,170,0.8)',
+  },
+  titleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 12,
+    gap: 8,
+    paddingHorizontal: 4,
+    paddingBottom: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255,255,255,0.05)',
   },
   title: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: '#ffffff',
-  },
-  closeBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 10,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-  },
-  closeText: {
     fontSize: 12,
+    lineHeight: 16,
     fontWeight: '700',
-    color: '#e4e4e7',
+    letterSpacing: 1,
+    color: '#d4d4d8',
+    textTransform: 'uppercase',
+    flexShrink: 1,
   },
-  input: {
-    height: 44,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.16)',
-    backgroundColor: 'rgba(255,255,255,0.06)',
-    paddingHorizontal: 12,
-    color: '#ffffff',
-    fontSize: 14,
-    marginBottom: 12,
+  hint: {
+    fontSize: 10,
+    fontWeight: '500',
+    color: '#71717a',
+    flexShrink: 0,
   },
   scroll: {
     flexGrow: 0,
   },
   scrollContent: {
-    gap: 14,
-    paddingBottom: 20,
+    gap: 10,
+    paddingVertical: 4,
   },
-  section: {
-    gap: 6,
+  card: {
+    borderRadius: 24,
+    padding: 16,
+    borderWidth: 1,
+    overflow: 'hidden',
+    shadowColor: '#000000',
+    shadowOpacity: 0.4,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 6,
   },
-  sectionLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#94a3b8',
-    textTransform: 'uppercase',
+  cardIdle: {
+    backgroundColor: 'rgba(24,24,27,0.55)',
+    borderColor: 'rgba(255,255,255,0.10)',
   },
-  cityRow: {
+  cardActive: {
+    backgroundColor: 'rgba(24,24,27,0.8)',
+    borderColor: 'rgba(96,165,250,0.5)',
+  },
+  activeBar: {
+    position: 'absolute',
+    left: 0,
+    top: 12,
+    bottom: 12,
+    width: 6,
+    borderTopRightRadius: 6,
+    borderBottomRightRadius: 6,
+    backgroundColor: '#38bdf8',
+  },
+  topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 10,
-    padding: 12,
-    borderRadius: 14,
+    gap: 12,
+  },
+  leftCol: {
+    flex: 1,
+    minWidth: 0,
+    paddingRight: 8,
+  },
+  nameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 4,
+  },
+  pinBox: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
     backgroundColor: 'rgba(255,255,255,0.05)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.09)',
+    borderColor: 'rgba(255,255,255,0.10)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  cityRowActive: {
-    borderColor: '#38bdf8',
-    backgroundColor: 'rgba(56,189,248,0.14)',
+  pinBoxGps: {
+    backgroundColor: 'rgba(59,130,246,0.20)',
+    borderColor: 'rgba(96,165,250,0.30)',
   },
   cityName: {
-    fontSize: 14,
+    flexShrink: 1,
+    fontSize: 18,
+    lineHeight: 22,
     fontWeight: '700',
     color: '#ffffff',
+    letterSpacing: -0.3,
   },
-  citySub: {
-    fontSize: 11,
-    color: '#94a3b8',
-    marginTop: 2,
+  subtitle: {
+    paddingLeft: 32,
+    fontSize: 12,
+    color: '#a1a1aa',
+    fontWeight: '500',
   },
-  addTag: {
+  rightCol: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flexShrink: 0,
+  },
+  iconSkeleton: {
+    width: 48,
+    height: 48,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255,255,255,0.05)',
+  },
+  tempWrap: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    paddingLeft: 2,
+  },
+  temp: {
+    fontSize: 36,
+    lineHeight: 40,
+    fontWeight: '200',
+    color: '#ffffff',
+    letterSpacing: -1,
+  },
+  tempDeg: {
+    fontSize: 24,
+    lineHeight: 30,
+    fontWeight: '300',
+    color: '#60a5fa',
+    marginLeft: 1,
+  },
+  tempSkeleton: {
+    width: 48,
+    height: 32,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.10)',
+  },
+  noTemp: {
+    fontSize: 20,
+    color: '#a1a1aa',
+  },
+  bottomRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 12,
+    paddingTop: 10,
+    paddingLeft: 32,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.05)',
+  },
+  condWrap: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  cond: {
+    flexShrink: 1,
+    fontSize: 12,
+    fontWeight: '500',
+    color: '#e4e4e7',
+  },
+  sep: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#38bdf8',
+    color: '#52525b',
+  },
+  maxT: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: 'rgba(251,191,36,0.9)',
+  },
+  minT: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: 'rgba(56,189,248,0.9)',
   },
   gpsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginLeft: 8,
     paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 10,
-    backgroundColor: '#0284c7',
+    paddingVertical: 5,
+    borderRadius: 12,
+    backgroundColor: 'rgba(59,130,246,0.15)',
+    borderWidth: 1,
+    borderColor: 'rgba(96,165,250,0.30)',
   },
   gpsBtnText: {
     fontSize: 11,
-    fontWeight: '700',
-    color: '#ffffff',
+    fontWeight: '600',
+    color: '#60a5fa',
   },
   removeBtn: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
-    backgroundColor: 'rgba(239,68,68,0.18)',
+    marginLeft: 8,
+    padding: 6,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'transparent',
   },
-  removeText: {
+  savedLabel: {
+    marginTop: 8,
+    paddingLeft: 32,
     fontSize: 11,
-    fontWeight: '700',
-    color: '#fca5a5',
+    color: '#fde68a',
+  },
+  resultRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    padding: 12,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.05)',
+  },
+  resultPressed: {
+    backgroundColor: 'rgba(255,255,255,0.10)',
+  },
+  resultIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 12,
+    backgroundColor: 'rgba(59,130,246,0.15)',
+    borderWidth: 1,
+    borderColor: 'rgba(96,165,250,0.25)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  resultText: {
+    flex: 1,
+    minWidth: 0,
+  },
+  resultName: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#ffffff',
+  },
+  resultSub: {
+    fontSize: 12,
+    color: '#a1a1aa',
+    marginTop: 1,
+  },
+  plusBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: 'rgba(59,130,246,0.20)',
+    borderWidth: 1,
+    borderColor: 'rgba(96,165,250,0.30)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyText: {
+    textAlign: 'center',
+    paddingVertical: 32,
+    fontSize: 12,
+    color: '#71717a',
+  },
+  errorText: {
+    textAlign: 'center',
+    paddingVertical: 32,
+    fontSize: 12,
+    color: '#f87171',
+  },
+  actionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.10)',
+  },
+  inputWrap: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    height: 44,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.10)',
+    backgroundColor: 'rgba(39,39,42,0.8)',
+    paddingHorizontal: 14,
+  },
+  input: {
+    flex: 1,
+    height: 42,
+    color: '#ffffff',
+    fontSize: 14,
+    padding: 0,
+    ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : null),
+  },
+  squareBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.10)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

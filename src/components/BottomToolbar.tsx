@@ -1,5 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Icon } from './Icon';
 
 interface BottomToolbarProps {
   cityCount: number;
@@ -11,8 +12,8 @@ interface BottomToolbarProps {
 }
 
 /**
- * Floating dark glass bottom dock mirroring the Pogoda PWA BottomToolbar:
- * Left: Landscape Chart | Center: City pagination dots | Right: Widgets + City List.
+ * Floating dark glass bottom dock mirroring the Pogoda PWA BottomToolbar + CityDots:
+ * Left: Landscape Chart | Center: City dots (GPS Navigation2 + pills) | Right: Widgets + City list.
  */
 export function BottomToolbar({
   cityCount,
@@ -23,6 +24,8 @@ export function BottomToolbar({
   onOpenCities,
 }: BottomToolbarProps) {
   const count = Math.max(1, cityCount);
+  const showDots = Math.min(count, 8);
+  const showMore = count > 8;
 
   return (
     <View style={styles.outer} pointerEvents="box-none">
@@ -33,29 +36,47 @@ export function BottomToolbar({
           style={styles.iconBtn}
           accessibilityLabel="Pełny wykres poziomy"
         >
-          <Text style={styles.chartIcon}>📊</Text>
+          <Icon name="chart-column-big" size={18} color="#93c5fd" strokeWidth={2.2} />
         </Pressable>
 
         {/* Center: City pagination dots */}
         <View style={styles.dotsWrap}>
-          {Array.from({ length: count }).map((_, idx) => {
-            const isActive = idx === activeCityIndex;
-            const isGps = idx === 0;
-            return (
-              <Pressable
-                key={idx}
-                onPress={() => onSelectCityIndex(idx)}
-                style={styles.dotHit}
-                accessibilityLabel={`Miasto ${idx + 1}`}
-              >
-                {isGps ? (
-                  <Text style={[styles.gpsDot, isActive && styles.gpsDotActive]}>➤</Text>
-                ) : (
-                  <View style={[styles.dot, isActive && styles.dotActive]} />
-                )}
-              </Pressable>
-            );
-          })}
+          {count > 1
+            ? Array.from({ length: showDots }).map((_, idx) => {
+                const isActive = idx === activeCityIndex;
+                const isGps = idx === 0;
+                if (isGps) {
+                  return (
+                    <Pressable
+                      key={idx}
+                      onPress={() => onSelectCityIndex(idx)}
+                      style={styles.gpsHit}
+                      accessibilityLabel="Twoja lokalizacja"
+                    >
+                      <Icon
+                        name="navigation-2"
+                        size={12}
+                        color={isActive ? '#60a5fa' : '#71717a'}
+                        fill={isActive ? '#60a5fa' : 'none'}
+                        strokeWidth={2.2}
+                        style={isActive ? styles.gpsActive : undefined}
+                      />
+                    </Pressable>
+                  );
+                }
+                return (
+                  <Pressable
+                    key={idx}
+                    onPress={() => onSelectCityIndex(idx)}
+                    style={styles.dotHit}
+                    accessibilityLabel={`Miasto ${idx + 1}`}
+                  >
+                    <View style={[styles.dot, isActive && styles.dotActive]} />
+                  </Pressable>
+                );
+              })
+            : null}
+          {showMore ? <Text style={styles.moreDots}>...</Text> : null}
         </View>
 
         {/* Right: Widgets + Cities Menu */}
@@ -65,7 +86,7 @@ export function BottomToolbar({
             style={[styles.iconBtn, styles.widgetBtn]}
             accessibilityLabel="Podgląd widżetów"
           >
-            <Text style={styles.widgetIcon}>⊞</Text>
+            <Icon name="layout-grid" size={18} color="#7dd3fc" strokeWidth={2.2} />
           </Pressable>
 
           <Pressable
@@ -73,7 +94,7 @@ export function BottomToolbar({
             style={styles.iconBtn}
             accessibilityLabel="Lista miast"
           >
-            <Text style={styles.menuIcon}>☰</Text>
+            <Icon name="menu" size={18} color="#ffffff" strokeWidth={2.2} />
           </Pressable>
         </View>
       </View>
@@ -86,7 +107,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 14,
     right: 14,
-    bottom: 12,
+    bottom: 14,
     alignItems: 'center',
   },
   dock: {
@@ -95,68 +116,86 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 10,
-    paddingVertical: 7,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     borderRadius: 999,
-    backgroundColor: 'rgba(9,11,18,0.9)',
+    backgroundColor: 'rgba(9,9,11,0.95)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.16)',
+    borderColor: 'rgba(255,255,255,0.15)',
+    shadowColor: '#000000',
+    shadowOpacity: 0.7,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 10 },
+    elevation: 16,
   },
   iconBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: 'rgba(255,255,255,0.09)',
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.10)',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.15)',
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
+    shadowColor: '#000000',
+    shadowOpacity: 0.35,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 4,
   },
   widgetBtn: {
-    backgroundColor: 'rgba(56,189,248,0.16)',
-    borderColor: 'rgba(56,189,248,0.38)',
-  },
-  chartIcon: {
-    fontSize: 15,
-  },
-  widgetIcon: {
-    fontSize: 17,
-    color: '#7dd3fc',
-    fontWeight: '700',
-  },
-  menuIcon: {
-    fontSize: 16,
-    color: '#ffffff',
-    fontWeight: '700',
+    backgroundColor: 'rgba(14,165,233,0.16)',
+    borderColor: 'rgba(56,189,248,0.36)',
   },
   dotsWrap: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 3,
+    paddingVertical: 6,
   },
-  dotHit: {
+  gpsHit: {
     padding: 4,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  gpsDot: {
-    fontSize: 10,
-    color: 'rgba(255,255,255,0.4)',
+  gpsActive: {
+    transform: [{ scale: 1.12 }],
+    shadowColor: '#60a5fa',
+    shadowOpacity: 0.85,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 0 },
   },
-  gpsDotActive: {
-    color: '#60a5fa',
+  dotHit: {
+    paddingHorizontal: 5,
+    paddingVertical: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   dot: {
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: 'rgba(255,255,255,0.32)',
+    backgroundColor: 'rgba(255,255,255,0.25)',
   },
   dotActive: {
-    width: 16,
+    width: 18,
+    height: 6,
+    borderRadius: 3,
     backgroundColor: '#ffffff',
+    shadowColor: '#ffffff',
+    shadowOpacity: 0.7,
+    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 0 },
+  },
+  moreDots: {
+    fontSize: 12,
+    lineHeight: 12,
+    letterSpacing: 2,
+    color: '#71717a',
+    marginLeft: 2,
   },
   rightGroup: {
     flexDirection: 'row',

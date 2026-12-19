@@ -4,17 +4,13 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Weather3DIcon } from '../icons/Weather3DIcon';
 import type { DailyData, HourlyData } from '../lib/types';
 import {
-  formatHourShort,
-  formatMm,
   formatPrecipitationProbability,
-  formatTemp,
   getDayLabel,
-  getSmoothTempColor,
-  getSmoothWindColor,
-  getSvgSpline,
   isWeekendDay,
 } from '../lib/utils';
 import { getRepresentativeDailyWeatherCode } from '../lib/weather-codes';
+import { DayDetailChart } from './DayDetailChart';
+import { Icon } from './Icon';
 import { UniversalSvg } from './UniversalSvg';
 
 interface DailyForecastListProps {
@@ -25,109 +21,44 @@ interface DailyForecastListProps {
   dailyStartIdx: number;
 }
 
-function buildDropletGaugeSvg(prob: number | null, sumMm: number, uid: string): string {
-  const dash = prob != null ? Math.max(0, Math.min(100, prob)) : 0;
-  const fillLevel = Math.max(3, Math.min(20, (Math.min(sumMm, 15) / 15) * 17 + 3));
-  const topY = 22 - fillLevel;
-  const ringColor = (prob ?? 0) >= 60 ? '#22d3ee' : '#38bdf8';
-  const liquidTop = sumMm >= 8 ? '#fb7185' : '#38bdf8';
-  const liquidBot = sumMm >= 8 ? '#e11d48' : '#0284c7';
-
+function buildRingSvg(prob: number | null): string {
+  const stroke = (prob ?? 0) >= 60 ? '#22d3ee' : '#38bdf8';
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36">
-    <defs>
-      <clipPath id="dc_${uid}">
-        <path d="M18 10 C18 10 13.5 16 13.5 19.8 A4.5 4.5 0 0 0 22.5 19.8 C22.5 16 18 10 18 10 Z" />
-      </clipPath>
-      <linearGradient id="dg_${uid}" x1="0" y1="1" x2="0" y2="0">
-        <stop offset="0%" stop-color="${liquidBot}" />
-        <stop offset="100%" stop-color="${liquidTop}" />
-      </linearGradient>
-    </defs>
-    <circle cx="18" cy="18" r="15.5" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="2.8" />
+    <circle cx="18" cy="18" r="15.9155" fill="none" stroke="rgba(255,255,255,0.15)" stroke-width="3" />
     ${
       prob !== null
-        ? `<circle cx="18" cy="18" r="15.5" fill="none" stroke="${ringColor}" stroke-width="3" stroke-dasharray="${dash}, 100" stroke-linecap="round" transform="rotate(-90 18 18)" />`
+        ? `<circle cx="18" cy="18" r="15.9155" fill="none" stroke="${stroke}" stroke-width="3.2" stroke-dasharray="${Math.max(0, Math.min(100, prob))}, 100" stroke-linecap="round" transform="rotate(-90 18 18)" />`
         : ''
     }
-    <path d="M18 10 C18 10 13.5 16 13.5 19.8 A4.5 4.5 0 0 0 22.5 19.8 C22.5 16 18 10 18 10 Z" fill="rgba(255,255,255,0.12)" stroke="rgba(255,255,255,0.42)" stroke-width="1.1" />
-    <g clip-path="url(#dc_${uid})">
-      <rect x="12" y="${(8 + topY * 0.78).toFixed(1)}" width="12" height="18" fill="url(#dg_${uid})" />
-    </g>
-    <circle cx="16.4" cy="17.5" r="0.9" fill="#ffffff" opacity="0.85" />
   </svg>`;
 }
 
-function buildDayDetailSvg(dateStr: string, hourly: HourlyData): string {
-  const pts: { hour: string; temp: number; feels: number | null; precip: number; wind: number }[] = [];
-
-  for (let i = 0; i < hourly.time.length; i++) {
-    if (!hourly.time[i].startsWith(dateStr)) continue;
-    const t = hourly.temperature_2m[i];
-    if (t === null) continue;
-    const hrNum = parseInt(hourly.time[i].slice(11, 13), 10);
-    if (hrNum % 2 !== 0) continue;
-    pts.push({
-      hour: formatHourShort(hourly.time[i]),
-      temp: t,
-      feels: hourly.apparent_temperature[i] ?? null,
-      precip: hourly.precipitation[i] ?? 0,
-      wind: hourly.windspeed_10m[i] ?? 0,
-    });
-  }
-
-  if (pts.length < 2) return '';
-
-  const w = 316;
-  const h = 114;
-  const xStart = 16;
-  const xEnd = 300;
-  const stepX = (xEnd - xStart) / (pts.length - 1);
-  const xs = pts.map((_, i) => xStart + i * stepX);
-
-  const allT = pts.flatMap(p => (p.feels !== null ? [p.temp, p.feels] : [p.temp]));
-  const minT = Math.min(...allT);
-  const maxT = Math.max(...allT);
-  const span = Math.max(4, maxT - minT);
-  const lo = minT - span * 0.14;
-  const hi = maxT + span * 0.14;
-  const mapY = (v: number) => 60 - ((v - lo) / (hi - lo)) * 38;
-
-  const tCoords = pts.map((p, i) => ({ x: xs[i], y: mapY(p.temp) }));
-  const fCoords = pts.flatMap((p, i) => (p.feels !== null ? [{ x: xs[i], y: mapY(p.feels) }] : []));
-
-  const tPath = getSvgSpline(tCoords);
-  const fPath = fCoords.length >= 2 ? getSvgSpline(fCoords) : '';
-  const hasRain = pts.some(p => p.precip >= 0.1);
-  const maxRain = Math.max(1.5, ...pts.map(p => p.precip));
-
-  const rainBars = hasRain
-    ? pts
-        .map((p, i) => {
-          if (p.precip < 0.1) return '';
-          const bh = Math.max(4, (p.precip / maxRain) * 18);
-          return `<rect x="${(xs[i] - 7).toFixed(1)}" y="${(86 - bh).toFixed(1)}" width="14" height="${bh.toFixed(1)}" rx="2.5" fill="#38bdf8" opacity="0.78" />
-            <text x="${xs[i].toFixed(1)}" y="${(84 - bh).toFixed(1)}" text-anchor="middle" fill="#bae6fd" font-family="sans-serif" font-size="7" font-weight="700">${formatMm(p.precip)}</text>`;
-        })
-        .join('')
-    : '';
-
-  const labels = pts
-    .map((p, i) => {
-      const y = tCoords[i].y;
-      return `
-        <text x="${xs[i].toFixed(1)}" y="${(y - 5).toFixed(1)}" text-anchor="middle" fill="#ffffff" font-family="sans-serif" font-size="8.5" font-weight="800">${Math.round(p.temp)}°</text>
-        <text x="${xs[i].toFixed(1)}" y="99" text-anchor="middle" fill="${getSmoothWindColor(p.wind)}" font-family="sans-serif" font-size="7.5" font-weight="700">${Math.round(p.wind)}</text>
-        <text x="${xs[i].toFixed(1)}" y="110" text-anchor="middle" fill="#a1a1aa" font-family="sans-serif" font-size="8">${p.hour}</text>
-      `;
-    })
-    .join('');
-
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}">
-    ${fPath ? `<path d="${fPath}" fill="none" stroke="rgba(224,242,254,0.72)" stroke-width="1.4" stroke-dasharray="3.5 2.5" />` : ''}
-    <path d="${tPath}" fill="none" stroke="${getSmoothTempColor(pts[Math.floor(pts.length / 2)].temp)}" stroke-width="2.2" stroke-linecap="round" />
-    ${rainBars}
-    ${labels}
+function buildDropletSvg(sumMm: number, uid: string): string {
+  const level = 22 - Math.max(3, Math.min(21, (Math.min(sumMm, 15) / 15) * 19 + 3));
+  const top = sumMm >= 8 ? '#fb7185' : '#38bdf8';
+  const bottom = sumMm >= 8 ? '#e11d48' : '#0284c7';
+  const d = 'M8 1.5 C8 1.5 2 9.5 2 14.5 A6 6 0 0 0 14 14.5 C14 9.5 8 1.5 8 1.5 Z';
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 22">
+    <defs>
+      <clipPath id="dc_${uid}"><path d="${d}" /></clipPath>
+      <linearGradient id="dg_${uid}" x1="0" y1="1" x2="0" y2="0">
+        <stop offset="0%" stop-color="${bottom}" />
+        <stop offset="100%" stop-color="${top}" />
+      </linearGradient>
+    </defs>
+    <path d="${d}" fill="rgba(255,255,255,0.12)" stroke="${sumMm >= 5 ? 'rgba(56,189,248,0.85)' : 'rgba(255,255,255,0.4)'}" stroke-width="1.3" />
+    <g clip-path="url(#dc_${uid})">
+      <rect x="0" y="${level.toFixed(1)}" width="16" height="22" fill="url(#dg_${uid})" />
+    </g>
+    <circle cx="5.5" cy="11.5" r="1" fill="#ffffff" opacity="0.85" />
   </svg>`;
+}
+
+function getDotGlowColor(temp: number): string {
+  if (temp < 10) return 'rgba(56,189,248,0.95)';
+  if (temp < 18) return 'rgba(45,212,191,0.95)';
+  if (temp < 24) return 'rgba(251,191,36,0.95)';
+  return 'rgba(249,115,22,0.95)';
 }
 
 export function DailyForecastList({
@@ -161,7 +92,10 @@ export function DailyForecastList({
   return (
     <View style={styles.card}>
       <View style={styles.sectionHead}>
-        <Text style={styles.title}>PROGNOZA {visibleCount}-DNIOWA</Text>
+        <View style={styles.sectionTitleRow}>
+          <Icon name="calendar" size={14} color="#60a5fa" strokeWidth={2.2} />
+          <Text style={styles.title}>PROGNOZA {visibleCount}-DNIOWA</Text>
+        </View>
       </View>
 
       {Array.from({ length: visibleCount }).map((_, i) => {
@@ -169,23 +103,26 @@ export function DailyForecastList({
         const dateStr = daily.time[idx];
         const minT = daily.temperature_2m_min[idx];
         const maxT = daily.temperature_2m_max[idx];
-        const prob = daily.precipitation_probability_max[idx] ?? null;
-        const precipSum = daily.precipitation_sum[idx] ?? 0;
+        const prob = daily.precipitation_probability_max?.[idx] ?? null;
+        const sumRaw = daily.precipitation_sum?.[idx];
+        const missingSum = sumRaw == null;
+        const precipSum = sumRaw ?? 0;
         const code = getRepresentativeDailyWeatherCode(dateStr, idx, daily, hourly);
         const isToday = dateStr === todayDateKey;
         const isWeekend = isWeekendDay(dateStr);
         const isOpen = expandedDate === dateStr;
 
-        const hasRange = minT !== null && maxT !== null;
+        const hasRange = minT != null && maxT != null;
         const leftPct = hasRange ? Math.max(0, Math.min(100, ((minT - globalMin) / globalSpan) * 100)) : 0;
-        const widthPct = hasRange ? Math.max(10, Math.min(100 - leftPct, ((maxT - minT) / globalSpan) * 100)) : 20;
+        const widthPct = hasRange
+          ? Math.max(8, Math.min(100 - leftPct, ((maxT - minT) / globalSpan) * 100))
+          : 0;
         const dotPct =
           isToday && hasRange && currentTemp !== null
             ? Math.max(0, Math.min(100, ((currentTemp - minT) / Math.max(1, maxT - minT)) * 100))
             : null;
 
-        const showDroplet = (prob ?? 0) >= 15 || precipSum >= 0.1;
-        const detailSvg = isOpen ? buildDayDetailSvg(dateStr, hourly) : '';
+        const showDroplet = !missingSum && ((prob ?? 0) >= 15 || precipSum > 0);
 
         return (
           <View key={dateStr}>
@@ -197,12 +134,13 @@ export function DailyForecastList({
               </View>
             ) : null}
 
-            <View style={[styles.dayBlock, i > 0 && i !== 7 && styles.dayBorder]}>
+            <View style={[i > 0 && i !== 7 && styles.dayBorder]}>
               <Pressable
                 onPress={() => setExpandedDate(prev => (prev === dateStr ? null : dateStr))}
                 style={[styles.row, isOpen && styles.rowOpen]}
+                accessibilityState={{ expanded: isOpen }}
               >
-                {/* Day + short date (PWA colors: blue today, amber weekend) */}
+                {/* Day + short date */}
                 <View style={styles.dayCol}>
                   <Text
                     style={[
@@ -223,23 +161,36 @@ export function DailyForecastList({
                   </Text>
                 </View>
 
-                {/* 3D Weather Icon */}
-                <Weather3DIcon code={code} isDay={true} size={22} />
+                {/* Weather icon */}
+                <View style={styles.iconCol}>
+                  <Weather3DIcon code={code} isDay={true} size={20} />
+                </View>
 
-                {/* Signature Radar Droplet Gauge */}
+                {/* Radar droplet gauge */}
                 <View style={styles.dropletCol}>
-                  {showDroplet ? (
+                  {missingSum ? (
+                    <Text style={styles.missingText} numberOfLines={1}>
+                      — mm · {formatPrecipitationProbability(prob)}
+                    </Text>
+                  ) : showDroplet ? (
                     <View style={styles.dropletRow}>
-                      <UniversalSvg
-                        xml={buildDropletGaugeSvg(prob, precipSum, `${idx}`)}
-                        width={22}
-                        height={22}
-                      />
-                      <View>
+                      <View style={styles.gaugeWrap}>
+                        <UniversalSvg xml={buildRingSvg(prob)} width={22} height={22} />
+                        <View style={styles.gaugeDrop}>
+                          <UniversalSvg xml={buildDropletSvg(precipSum, `${idx}`)} width={12} height={14} />
+                        </View>
+                      </View>
+                      <View style={styles.precipTextCol}>
                         <Text style={styles.probText}>{formatPrecipitationProbability(prob)}</Text>
-                        <Text style={styles.mmText}>
-                          {precipSum >= 0.05 ? `${formatMm(precipSum)} mm` : '<0,1 mm'}
-                        </Text>
+                        {precipSum >= 0.05 ? (
+                          <Text style={styles.mmText} numberOfLines={1}>
+                            {precipSum >= 10 ? Math.round(precipSum) : precipSum.toFixed(1)} mm
+                          </Text>
+                        ) : (
+                          <Text style={styles.mmTiny} numberOfLines={1}>
+                            &lt;0.1 mm
+                          </Text>
+                        )}
                       </View>
                     </View>
                   ) : (
@@ -248,39 +199,50 @@ export function DailyForecastList({
                 </View>
 
                 {/* Min Temp */}
-                <Text style={styles.minTemp}>{formatTemp(minT)}</Text>
+                <Text style={styles.minTemp}>{minT == null ? '—' : `${Math.round(minT)}°`}</Text>
 
-                {/* Teal-Amber-Orange Range Bar + Today white dot */}
+                {/* Range bar + today's current temperature dot */}
                 <View style={styles.barTrack}>
-                  <View style={[styles.barPos, { left: `${leftPct}%`, width: `${widthPct}%` }]}>
-                    <LinearGradient
-                      colors={['#2dd4bf', '#fbbf24', '#f97316']}
-                      start={{ x: 0, y: 0.5 }}
-                      end={{ x: 1, y: 0.5 }}
-                      style={styles.barGrad}
+                  {hasRange ? (
+                    <View style={[styles.barPos, { left: `${leftPct}%`, width: `${widthPct}%` }]}>
+                      <LinearGradient
+                        colors={['#2dd4bf', '#fbbf24', '#f97316']}
+                        start={{ x: 0, y: 0.5 }}
+                        end={{ x: 1, y: 0.5 }}
+                        style={styles.barGrad}
+                      />
+                    </View>
+                  ) : null}
+                  {dotPct !== null && currentTemp !== null ? (
+                    <View
+                      style={[
+                        styles.todayDot,
+                        {
+                          left: `${leftPct + (widthPct * dotPct) / 100}%`,
+                          shadowColor: getDotGlowColor(currentTemp),
+                        },
+                      ]}
                     />
-                    {dotPct !== null ? (
-                      <View style={[styles.todayDot, { left: `${dotPct}%` }]} />
-                    ) : null}
-                  </View>
+                  ) : null}
                 </View>
 
                 {/* Max Temp */}
-                <Text style={styles.maxTemp}>{formatTemp(maxT)}</Text>
+                <Text style={styles.maxTemp}>{maxT == null ? '—' : `${Math.round(maxT)}°`}</Text>
+
+                {/* Expand chevron */}
+                <View style={styles.chevronCol}>
+                  <Icon
+                    name="chevron-right"
+                    size={11}
+                    color={isOpen ? '#60a5fa' : '#71717a'}
+                    strokeWidth={2.4}
+                    style={isOpen ? { transform: [{ rotate: '90deg' }] } : undefined}
+                  />
+                </View>
               </Pressable>
 
-              {isOpen && detailSvg ? (
-                <View style={styles.expandedBox}>
-                  <View style={styles.expandedHeader}>
-                    <Text style={styles.expandedLegend}>
-                      ━ Temp (°C) · ╌ Odczuwalna · dół: wiatr (km/h)
-                    </Text>
-                    {precipSum >= 0.1 ? (
-                      <Text style={styles.expandedRain}>{formatMm(precipSum)} mm</Text>
-                    ) : null}
-                  </View>
-                  <UniversalSvg xml={detailSvg} width="100%" height={116} />
-                </View>
+              {isOpen ? (
+                <DayDetailChart dateStr={dateStr} isToday={isToday} currentIdx={currentIdx} hourly={hourly} />
               ) : null}
             </View>
           </View>
@@ -288,13 +250,21 @@ export function DailyForecastList({
       })}
 
       {totalDays > 7 ? (
-        <Pressable
-          onPress={() => setIsExpanded14(prev => !prev)}
-          style={styles.expand14Btn}
-        >
+        <Pressable onPress={() => setIsExpanded14(prev => !prev)} style={styles.expand14Btn}>
           <Text style={styles.expand14Text}>
-            {isExpanded14 ? 'Zwiń do 7 dni ▲' : `Pokaż kolejne ${totalDays - 7} dni (prognoza ${totalDays}-dniowa) ▼`}
+            {isExpanded14
+              ? 'Zwiń do 7 dni'
+              : totalDays === 8
+                ? 'Pokaż kolejny dzień'
+                : `Pokaż kolejne ${totalDays - 7} dni`}
           </Text>
+          <Icon
+            name="chevron-down"
+            size={14}
+            color="#60a5fa"
+            strokeWidth={2.2}
+            style={isExpanded14 ? { transform: [{ rotate: '180deg' }] } : undefined}
+          />
         </Pressable>
       ) : null}
     </View>
@@ -303,119 +273,170 @@ export function DailyForecastList({
 
 const styles = StyleSheet.create({
   card: {
-    marginTop: 12,
     borderRadius: 24,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.12)',
-    backgroundColor: 'rgba(11,13,20,0.74)',
-    padding: 14,
+    borderColor: 'rgba(255,255,255,0.1)',
+    backgroundColor: 'rgba(24,24,27,0.5)',
+    padding: 16,
+    shadowColor: '#000000',
+    shadowOpacity: 0.35,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 10 },
+    elevation: 6,
   },
   sectionHead: {
-    marginBottom: 8,
-    paddingHorizontal: 2,
+    marginBottom: 10,
+    paddingHorizontal: 4,
+  },
+  sectionTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   title: {
-    fontSize: 10.5,
+    fontSize: 10,
+    lineHeight: 13,
     fontWeight: '700',
-    letterSpacing: 0.7,
+    letterSpacing: 0.5,
     color: '#a1a1aa',
   },
-  dayBlock: {},
   dayBorder: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: 'rgba(255,255,255,0.08)',
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.05)',
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 9,
+    paddingVertical: 10,
     paddingHorizontal: 2,
     borderRadius: 12,
     gap: 4,
   },
   rowOpen: {
-    backgroundColor: 'rgba(255,255,255,0.04)',
+    backgroundColor: 'rgba(255,255,255,0.03)',
   },
   dayCol: {
-    width: 64,
+    width: 66,
     flexDirection: 'row',
     alignItems: 'baseline',
     gap: 3,
+    flexShrink: 0,
   },
   dayName: {
-    fontSize: 11.5,
+    fontSize: 12,
+    lineHeight: 15,
     fontWeight: '600',
     color: '#e4e4e7',
+    flexShrink: 1,
   },
   dayDate: {
-    fontSize: 9.5,
+    fontSize: 10,
+    lineHeight: 12,
     color: '#a1a1aa',
     fontVariant: ['tabular-nums'],
   },
   todayText: {
     color: '#60a5fa',
-    fontWeight: '800',
+    fontWeight: '700',
   },
   todayDate: {
-    color: '#93c5fd',
+    color: 'rgba(147,197,253,0.8)',
     fontWeight: '600',
   },
   weekendText: {
-    color: '#fcd34d',
+    color: 'rgba(252,211,77,0.9)',
   },
   weekendDate: {
-    color: 'rgba(253,230,138,0.75)',
+    color: 'rgba(253,230,138,0.7)',
+  },
+  iconCol: {
+    width: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
   },
   dropletCol: {
-    width: 54,
+    width: 56,
+    paddingLeft: 1,
+    flexShrink: 0,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   dropletRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 3,
+    gap: 4,
+    alignSelf: 'flex-start',
+  },
+  gaugeWrap: {
+    width: 22,
+    height: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  gaugeDrop: {
+    position: 'absolute',
+    top: 4,
+    left: 5,
+  },
+  precipTextCol: {
+    justifyContent: 'center',
   },
   probText: {
-    fontSize: 9.5,
+    fontSize: 10,
+    lineHeight: 12,
     fontWeight: '800',
     color: '#67e8f9',
-    lineHeight: 11,
     fontVariant: ['tabular-nums'],
   },
   mmText: {
-    fontSize: 7.5,
+    fontSize: 8,
+    lineHeight: 10,
     fontWeight: '600',
-    color: '#e4e4e7',
-    lineHeight: 9.5,
+    color: '#f4f4f5',
     fontVariant: ['tabular-nums'],
   },
-  dryText: {
-    fontSize: 9.5,
-    color: '#71717a',
-    fontVariant: ['tabular-nums'],
-  },
-  minTemp: {
-    width: 24,
-    textAlign: 'right',
-    fontSize: 11.5,
+  mmTiny: {
+    fontSize: 7.5,
+    lineHeight: 10,
     fontWeight: '500',
     color: '#a1a1aa',
     fontVariant: ['tabular-nums'],
   },
+  missingText: {
+    fontSize: 10,
+    color: '#d4d4d8',
+  },
+  dryText: {
+    fontSize: 10,
+    fontWeight: '500',
+    color: '#71717a',
+    fontVariant: ['tabular-nums'],
+  },
+  minTemp: {
+    width: 22,
+    textAlign: 'right',
+    fontSize: 12,
+    fontWeight: '500',
+    color: '#a1a1aa',
+    fontVariant: ['tabular-nums'],
+    flexShrink: 0,
+  },
   barTrack: {
     flex: 1,
-    minWidth: 36,
     height: 6,
     borderRadius: 3,
     backgroundColor: 'rgba(255,255,255,0.1)',
     position: 'relative',
+    marginHorizontal: 2,
+    minWidth: 20,
   },
   barPos: {
     position: 'absolute',
     top: 0,
     bottom: 0,
     borderRadius: 3,
-    overflow: 'visible',
+    overflow: 'hidden',
   },
   barGrad: {
     position: 'absolute',
@@ -427,22 +448,32 @@ const styles = StyleSheet.create({
   },
   todayDot: {
     position: 'absolute',
-    top: -1.5,
-    width: 9,
-    height: 9,
+    top: -2,
+    width: 10,
+    height: 10,
     borderRadius: 5,
     backgroundColor: '#ffffff',
-    borderWidth: 1.5,
-    borderColor: '#09090b',
-    marginLeft: -4.5,
+    borderWidth: 2,
+    borderColor: '#18181b',
+    marginLeft: -5,
+    shadowOpacity: 0.9,
+    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 0 },
+    elevation: 4,
   },
   maxTemp: {
-    width: 24,
-    textAlign: 'right',
-    fontSize: 11.5,
+    width: 22,
+    textAlign: 'left',
+    fontSize: 12,
     fontWeight: '700',
-    color: '#ffffff',
+    color: '#f4f4f5',
     fontVariant: ['tabular-nums'],
+    flexShrink: 0,
+  },
+  chevronCol: {
+    width: 12,
+    alignItems: 'flex-end',
+    flexShrink: 0,
   },
   secondWeekSep: {
     flexDirection: 'row',
@@ -454,48 +485,32 @@ const styles = StyleSheet.create({
   sepLine: {
     flex: 1,
     height: 1,
-    backgroundColor: 'rgba(255,255,255,0.14)',
+    backgroundColor: 'rgba(255,255,255,0.15)',
   },
   sepLabel: {
-    fontSize: 9.5,
-    fontWeight: '700',
-    letterSpacing: 0.6,
-    color: '#a1a1aa',
-  },
-  expandedBox: {
-    backgroundColor: 'rgba(4,8,18,0.5)',
-    borderRadius: 14,
-    padding: 9,
-    marginBottom: 8,
-  },
-  expandedHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 4,
-    gap: 6,
-  },
-  expandedLegend: {
-    fontSize: 9.5,
-    color: '#a1a1aa',
-    flexShrink: 1,
-  },
-  expandedRain: {
     fontSize: 10,
-    fontWeight: '700',
-    color: '#67e8f9',
+    fontWeight: '600',
+    letterSpacing: 0.5,
+    color: '#a1a1aa',
+    textTransform: 'uppercase',
   },
   expand14Btn: {
-    marginTop: 8,
-    paddingVertical: 9,
-    borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
+    width: '100%',
+    marginTop: 10,
+    paddingTop: 8,
+    paddingBottom: 4,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.05)',
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.02)',
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
   },
   expand14Text: {
-    fontSize: 11.5,
-    fontWeight: '700',
-    color: '#bfdbfe',
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#60a5fa',
   },
 });

@@ -7,18 +7,19 @@ interface UniversalSvgProps {
   width: number | string;
   height: number | string;
   style?: StyleProp<ViewStyle>;
+  resizeMode?: 'contain' | 'cover' | 'stretch' | 'center';
 }
 
 /**
  * Renders full SVG markup identically on Android/iOS (native SvgXml) and Web (data URI image).
  */
-export function UniversalSvg({ xml, width, height, style }: UniversalSvgProps) {
+export function UniversalSvg({ xml, width, height, style, resizeMode = 'contain' }: UniversalSvgProps) {
   if (Platform.OS === 'web') {
     const uri = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(xml)}`;
     return (
       <Image
         source={{ uri }}
-        resizeMode="contain"
+        resizeMode={resizeMode}
         style={[
           {
             width: typeof width === 'number' ? width : '100%',

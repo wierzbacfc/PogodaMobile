@@ -54,15 +54,81 @@ export async function loadLastGpsLocation(): Promise<SavedLocation> {
   }
 }
 
+/** Same starter list as the PWA (Warszawa, Kraków) on first launch. */
+export const INITIAL_CITIES: SavedLocation[] = [
+  {
+    name: 'Warszawa',
+    latitude: 52.2297,
+    longitude: 21.0122,
+    source: 'manual',
+    updatedAt: 0,
+    admin1: 'Województwo mazowieckie',
+    countryCode: 'PL',
+  },
+  {
+    name: 'Kraków',
+    latitude: 50.0614,
+    longitude: 19.9366,
+    source: 'manual',
+    updatedAt: 0,
+    admin1: 'Województwo małopolskie',
+    countryCode: 'PL',
+  },
+];
+
 export async function loadSavedCities(): Promise<SavedLocation[]> {
   try {
     const raw = await AsyncStorage.getItem(SAVED_CITIES_KEY);
-    if (!raw) return [];
+    if (raw === null) return INITIAL_CITIES;
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    return Array.isArray(parsed) ? parsed : INITIAL_CITIES;
   } catch {
-    return [];
+    return INITIAL_CITIES;
   }
+}
+
+const LAST_ACTIVE_CITY_KEY = 'pogoda_mobile:last_active_city:v1';
+
+export async function saveLastActiveCity(key: string): Promise<void> {
+  try {
+    await AsyncStorage.setItem(LAST_ACTIVE_CITY_KEY, key);
+  } catch {
+    // ignore
+  }
+}
+
+export async function loadLastActiveCity(): Promise<string | null> {
+  try {
+    return await AsyncStorage.getItem(LAST_ACTIVE_CITY_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export async function clearWeatherCache(): Promise<void> {
+  try {
+    const keys = await AsyncStorage.getAllKeys();
+    const doomed = keys.filter(k => k.startsWith(`${WEATHER_CACHE_KEY}:`));
+    if (doomed.length) await AsyncStorage.multiRemove(doomed);
+  } catch {
+    // ignore
+  }
+}
+
+export async function countCachedWeather(locationKeys: string[]): Promise<number> {
+  try {
+    const keys = await AsyncStorage.getAllKeys();
+    const set = new Set(keys);
+    return locationKeys.filter(k => set.has(`${WEATHER_CACHE_KEY}:${k}`)).length;
+  } catch {
+    return 0;
+  }
+}
+
+export function cityKey(loc: SavedLocation): string {
+  return loc.source === 'gps' || loc.source === 'default'
+    ? 'gps'
+    : makeLocationKey(loc.latitude, loc.longitude);
 }
 
 export async function saveSavedCities(cities: SavedLocation[]): Promise<void> {

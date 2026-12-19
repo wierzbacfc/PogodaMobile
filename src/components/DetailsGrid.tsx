@@ -1,16 +1,18 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import type { DailyData, HourlyData } from '../lib/types';
 import {
   formatTemp,
   formatTime,
   getCloudCoverInfo,
   getMoonPhase,
+  getMoonPhaseInfo,
   getSunArcProgress,
   getVisibilityInfo,
-  uvColor,
   uvDescription,
 } from '../lib/utils';
+import { Icon } from './Icon';
 import { UniversalSvg } from './UniversalSvg';
 
 type MetricType = 'sun' | 'visibility' | 'cloudiness' | 'humidity' | 'uv' | 'pressure';
@@ -23,6 +25,97 @@ interface DetailsGridProps {
   utcOffsetSeconds: number;
 }
 
+const ACCENTS: Record<MetricType, { color: string; border: string; badgeBg: string }> = {
+  sun: { color: '#fbbf24', border: 'rgba(251,191,36,0.6)', badgeBg: 'rgba(251,191,36,0.15)' },
+  visibility: { color: '#34d399', border: 'rgba(52,211,153,0.6)', badgeBg: 'rgba(52,211,153,0.15)' },
+  cloudiness: { color: '#38bdf8', border: 'rgba(56,189,248,0.6)', badgeBg: 'rgba(56,189,248,0.15)' },
+  humidity: { color: '#22d3ee', border: 'rgba(34,211,238,0.6)', badgeBg: 'rgba(34,211,238,0.15)' },
+  uv: { color: '#facc15', border: 'rgba(250,204,21,0.6)', badgeBg: 'rgba(250,204,21,0.15)' },
+  pressure: { color: '#c084fc', border: 'rgba(192,132,252,0.6)', badgeBg: 'rgba(192,132,252,0.15)' },
+};
+
+function TileHeader({
+  icon,
+  color,
+  badgeBg,
+  title,
+  active,
+  accentColor,
+}: {
+  icon: string;
+  color: string;
+  badgeBg: string;
+  title: string;
+  active: boolean;
+  accentColor: string;
+}) {
+  return (
+    <View style={styles.tileHead}>
+      <View style={styles.tileHeadLeft}>
+        <View style={[styles.iconBadge, { backgroundColor: badgeBg }]}>
+          <Icon name={icon} size={12} color={color} strokeWidth={2.2} />
+        </View>
+        <Text style={styles.tileTitle} numberOfLines={1}>
+          {title}
+        </Text>
+      </View>
+      <Icon
+        name="chevron-right"
+        size={12}
+        color={active ? accentColor : '#71717a'}
+        strokeWidth={2.4}
+        style={active ? { transform: [{ rotate: '90deg' }] } : undefined}
+      />
+    </View>
+  );
+}
+
+function Bar({ pct, colors }: { pct: number; colors: [string, string, ...string[]] }) {
+  const width = Math.min(100, Math.max(0, pct));
+  return (
+    <View style={styles.barTrack}>
+      <LinearGradient
+        colors={colors as unknown as readonly [string, string, ...string[]]}
+        start={{ x: 0, y: 0.5 }}
+        end={{ x: 1, y: 0.5 }}
+        style={[styles.barFill, { width: `${width}%` as `${number}%` }]}
+      />
+    </View>
+  );
+}
+
+function BubbleBox({
+  label,
+  children,
+  valueColor,
+}: {
+  label: string;
+  children: React.ReactNode;
+  valueColor?: string;
+}) {
+  return (
+    <View style={styles.box}>
+      <Text style={styles.boxLabel}>{label}</Text>
+      <Text style={[styles.boxValue, valueColor ? { color: valueColor } : null]}>{children}</Text>
+    </View>
+  );
+}
+
+function BubbleRow({ label, children, valueColor }: { label: string; children: React.ReactNode; valueColor?: string }) {
+  return (
+    <View style={styles.rowBox}>
+      <Text style={styles.rowBoxLabel}>{label}</Text>
+      <Text style={[styles.rowBoxValue, valueColor ? { color: valueColor } : null]}>{children}</Text>
+    </View>
+  );
+}
+
+function Advice({ tint, border, children }: { tint: string; border: string; children: React.ReactNode }) {
+  return (
+    <Text style={[styles.advice, { backgroundColor: tint, borderColor: border }]}>{children}</Text>
+  );
+}
+
 export function DetailsGrid({
   hourly,
   daily,
@@ -31,287 +124,767 @@ export function DetailsGrid({
   utcOffsetSeconds,
 }: DetailsGridProps) {
   const [selected, setSelected] = useState<MetricType | null>(null);
-
+  const { width: windowWidth } = useWindowDimensions();
+  const compact = windowWidth < 345;
   const toggle = (m: MetricType) => setSelected(prev => (prev === m ? null : m));
 
   const sunrise = daily.sunrise?.[dailyIdx];
   const sunset = daily.sunset?.[dailyIdx];
   const sunArc = getSunArcProgress(sunrise, sunset, utcOffsetSeconds);
   const moon = getMoonPhase();
+  const moonPhaseInfo = getMoonPhaseInfo();
 
-  const visM = hourly.visibility?.[currentIdx] ?? null;
-  const visInfo = getVisibilityInfo(visM);
-  const visText = visM === null ? '—' : `${visInfo.km} km`;
+  const visibilityMeters = hourly.visibility?.[currentIdx] ?? null;
+  const visibilityInfo = getVisibilityInfo(visibilityMeters);
+  const visibilityText = visibilityMeters === null ? '—' : `${visibilityInfo.km} km`;
 
-  const cloudVal = hourly.cloudcover?.[currentIdx] ?? 0;
-  const cloudInfo = getCloudCoverInfo(cloudVal);
+  const cloudCoverVal = hourly.cloudcover?.[currentIdx] ?? 0;
+  const cloudCoverInfo = getCloudCoverInfo(cloudCoverVal);
 
   const temp = hourly.temperature_2m[currentIdx];
-  const humidity = hourly.relativehumidity_2m[currentIdx] ?? 0;
+  const humidity = hourly.relativehumidity_2m[currentIdx] || 0;
   const dewPoint = temp == null ? null : temp - (100 - humidity) / 5;
 
   const uvIndex = hourly.uv_index?.[currentIdx] ?? null;
   const dailyUvMax = daily.uv_index_max?.[dailyIdx] ?? null;
   const uvLabel = uvIndex === null ? 'Brak danych' : uvDescription(uvIndex);
-  const uvCol = uvIndex === null ? '#a1a1aa' : uvColor(uvIndex);
 
   const pressure = hourly.surface_pressure?.[currentIdx];
   const pressureText = pressure == null ? '—' : `${Math.round(pressure)} hPa`;
-  const pressureDesc =
-    pressure == null ? 'Brak danych' : pressure > 1020 ? 'Wysokie (Wyż)' : pressure < 1005 ? 'Niskie (Niż)' : 'W normie';
+  let pressureDesc = 'Brak danych';
+  if (pressure != null) {
+    pressureDesc = 'W normie';
+    if (pressure > 1020) pressureDesc = 'Wysokie (Wyż)';
+    else if (pressure < 1005) pressureDesc = 'Niskie (Niż)';
+  }
 
-  // Parabolic sun arc SVG matching PWA DetailsGrid
   const sunX = 10 + sunArc.progress * 100;
   const sunY = 32 - Math.sin(sunArc.progress * Math.PI) * 24;
-  const sunArcSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 38">
-    <path d="M10 32 Q60 -12 110 32" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="2" stroke-dasharray="3 3" />
-    <line x1="6" y1="32" x2="114" y2="32" stroke="rgba(255,255,255,0.18)" stroke-width="1" />
-    <circle cx="${sunX.toFixed(1)}" cy="${sunY.toFixed(1)}" r="4.5" fill="${sunArc.isDay ? '#fbbf24' : '#818cf8'}" stroke="#ffffff" stroke-width="1.2" />
+  const sunArcSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 34">
+    <line x1="0" y1="30" x2="120" y2="30" stroke="rgba(255,255,255,0.15)" stroke-width="1" />
+    <path d="M 10 30 Q 60 4 110 30" fill="none" stroke="rgba(251,191,36,0.3)" stroke-width="1.5" stroke-dasharray="3 3" />
+    <circle cx="${sunX.toFixed(1)}" cy="${sunY.toFixed(1)}" r="4" fill="#fbbf24" />
   </svg>`;
 
-  const renderDetailBubble = (type: MetricType) => {
+  const isActive = (m: MetricType) => selected === m;
+  const cardStyle = (m: MetricType) =>
+    isActive(m) ? [styles.tile, { borderColor: ACCENTS[m].border, backgroundColor: 'rgba(24,24,27,0.78)' }] : styles.tile;
+
+  const spfInfo = (() => {
+    if (uvIndex === null) return { spf: '—', advice: 'Brak danych o promieniowaniu UV.' };
+    if (uvIndex >= 8)
+      return {
+        spf: 'SPF 50+',
+        advice: 'Bardzo silne słońce. Chroń skórę i unikaj przebywania na słońcu w godzinach 11:00-15:00.',
+      };
+    if (uvIndex >= 6)
+      return {
+        spf: 'SPF 30-50',
+        advice: 'Wysokie promieniowanie. Szukaj cienia w południe, załóż okulary przeciwsłoneczne.',
+      };
+    if (uvIndex >= 3)
+      return { spf: 'SPF 15-30', advice: 'Umiarkowane promieniowanie. Zalecany krem ochronny przy dłuższym spacerze.' };
+    return { spf: 'Brak / Niepotrzebny', advice: 'Ochrona nie jest wymagana. Możesz bezpiecznie przebywać na słońcu.' };
+  })();
+
+  const pressureAdvice =
+    pressure == null
+      ? 'Brak danych o ciśnieniu atmosferycznym.'
+      : pressure > 1020
+        ? 'Układ wyżowy. Sprzyja stabilnej, słonecznej aurze i dobrej koncentracji.'
+        : pressure < 1005
+          ? 'Układ niżowy. Meteopaci mogą odczuwać znużenie, senność lub bóle głowy.'
+          : 'Ciśnienie w normie barycznej. Warunki obojętne dla samopoczucia.';
+
+  const renderBubble = (type: MetricType) => {
+    let icon = 'sparkles';
+    let iconColor = '#60a5fa';
+    let title = '';
+    let badge = '';
+    let content: React.ReactNode = null;
+
     if (type === 'sun') {
-      return (
-        <View style={styles.bubble}>
-          <Text style={styles.bubbleTitle}>☀ Słońce i Księżyc · {sunArc.countdown}</Text>
-          <View style={styles.bubbleRow}>
-            <View style={styles.bubbleBox}>
-              <Text style={styles.boxLabel}>WSCHÓD</Text>
-              <Text style={styles.boxVal}>{formatTime(sunrise) || '—'}</Text>
-            </View>
-            <View style={styles.bubbleBox}>
-              <Text style={styles.boxLabel}>ZACHÓD</Text>
-              <Text style={[styles.boxVal, { color: '#fbbf24' }]}>{formatTime(sunset) || '—'}</Text>
-            </View>
-            <View style={styles.bubbleBox}>
-              <Text style={styles.boxLabel}>DŁUGOŚĆ DNIA</Text>
-              <Text style={styles.boxVal}>{sunArc.daylightStr}</Text>
-            </View>
+      icon = 'sun';
+      iconColor = '#fbbf24';
+      title = 'Słońce i Księżyc';
+      badge = sunArc.isDay ? sunArc.countdown : 'Noc';
+      content = (
+        <>
+          <View style={styles.boxRow}>
+            <BubbleBox label="Wschód słońca">{formatTime(sunrise) || '—'}</BubbleBox>
+            <BubbleBox label="Zachód słońca" valueColor="#fbbf24">
+              {formatTime(sunset) || '—'}
+            </BubbleBox>
           </View>
-          <Text style={styles.bubbleAdvice}>
-            {moon.icon} Faza księżyca: {moon.name} ({moon.illumination}%)
-          </Text>
-        </View>
+          <View style={styles.rowBox}>
+            <View style={styles.rowBoxLeft}>
+              <Icon name="moon" size={14} color="#818cf8" strokeWidth={2.2} />
+              <Text style={styles.rowBoxLabel}>Faza księżyca</Text>
+            </View>
+            <Text style={[styles.rowBoxValue, { color: '#a5b4fc' }]}>
+              {moon.name} ({moon.illumination}%)
+            </Text>
+          </View>
+        </>
+      );
+    } else if (type === 'visibility') {
+      icon = 'eye';
+      iconColor = '#34d399';
+      title = 'Widoczność pozioma';
+      badge = visibilityText;
+      content = (
+        <>
+          <View style={styles.boxRow}>
+            <BubbleBox label="Zasięg widzenia">{visibilityText}</BubbleBox>
+            <BubbleBox label="Warunki na drodze" valueColor={visibilityInfo.color}>
+              {visibilityInfo.label}
+            </BubbleBox>
+          </View>
+          <Advice tint="rgba(16,185,129,0.10)" border="rgba(52,211,153,0.20)">
+            {visibilityInfo.advice}
+          </Advice>
+        </>
+      );
+    } else if (type === 'cloudiness') {
+      icon = 'cloud';
+      iconColor = '#38bdf8';
+      title = 'Pokrycie nieba chmurami';
+      badge = `${cloudCoverInfo.percent}%`;
+      content = (
+        <>
+          <View style={styles.boxRow}>
+            <BubbleBox label="Stopień pokrycia">{cloudCoverInfo.percent}%</BubbleBox>
+            <BubbleBox label="Stan nieba" valueColor="#7dd3fc">
+              {cloudCoverInfo.label}
+            </BubbleBox>
+          </View>
+          <Advice tint="rgba(14,165,233,0.10)" border="rgba(56,189,248,0.20)">
+            {cloudCoverInfo.desc} Wskaźnik ten określa, jaka część sklepienia niebieskiego jest przysłonięta przez chmury.
+          </Advice>
+        </>
+      );
+    } else if (type === 'humidity') {
+      icon = 'droplets';
+      iconColor = '#22d3ee';
+      title = 'Wilgotność i punkt rosy';
+      badge = `${Math.round(humidity)}%`;
+      content = (
+        <>
+          <View style={styles.boxRow}>
+            <BubbleBox label="Punkt rosy">{formatTemp(dewPoint)}</BubbleBox>
+            <BubbleBox label="Komfort parności" valueColor="#67e8f9">
+              {humidity > 70 ? 'Wilgotno' : 'Komfortowo'}
+            </BubbleBox>
+          </View>
+          <Advice tint="rgba(6,182,212,0.10)" border="rgba(34,211,238,0.20)">
+            Wilgotność w zakresie 40-60% jest optymalna dla dróg oddechowych i samopoczucia.
+          </Advice>
+        </>
+      );
+    } else if (type === 'uv') {
+      icon = 'sun';
+      iconColor = '#facc15';
+      title = 'Promieniowanie UV';
+      badge = uvIndex === null ? '—' : `${Math.round(uvIndex)} / 11`;
+      content = (
+        <>
+          <BubbleRow label="Maksimum UV dziś" valueColor="#fde047">
+            {dailyUvMax === null ? 'Brak danych' : Math.round(dailyUvMax)}
+          </BubbleRow>
+          <BubbleRow label="Zalecany filtr przeciwsłoneczny" valueColor="#fde047">
+            {spfInfo.spf}
+          </BubbleRow>
+          <Advice tint="rgba(234,179,8,0.10)" border="rgba(250,204,21,0.20)">
+            {spfInfo.advice}
+          </Advice>
+        </>
+      );
+    } else {
+      icon = 'gauge';
+      iconColor = '#c084fc';
+      title = 'Ciśnienie atmosferyczne';
+      badge = pressureText;
+      content = (
+        <>
+          <BubbleRow label="Układ baryczny" valueColor="#d8b4fe">
+            {pressureDesc}
+          </BubbleRow>
+          <Advice tint="rgba(168,85,247,0.10)" border="rgba(192,132,252,0.20)">
+            {pressureAdvice}
+          </Advice>
+        </>
       );
     }
-    if (type === 'visibility') {
-      return (
-        <View style={styles.bubble}>
-          <Text style={styles.bubbleTitle}>👁 Widoczność pozioma · {visText}</Text>
-          <Text style={styles.bubbleAdvice}>
-            Warunki: <Text style={{ color: visInfo.color, fontWeight: '700' }}>{visInfo.label}</Text>. {visInfo.advice}
-          </Text>
-        </View>
-      );
-    }
-    if (type === 'cloudiness') {
-      return (
-        <View style={styles.bubble}>
-          <Text style={styles.bubbleTitle}>☁ Zachmurzenie · {cloudInfo.percent}%</Text>
-          <Text style={styles.bubbleAdvice}>
-            {cloudInfo.label}. {cloudInfo.desc}
-          </Text>
-        </View>
-      );
-    }
-    if (type === 'humidity') {
-      return (
-        <View style={styles.bubble}>
-          <Text style={styles.bubbleTitle}>💧 Wilgotność i punkt rosy · {Math.round(humidity)}%</Text>
-          <Text style={styles.bubbleAdvice}>
-            Punkt rosy: {formatTemp(dewPoint)} · Komfort: {humidity > 70 ? 'Wilgotno' : 'Komfortowo'}. Zakres 40–60% jest optymalny dla samopoczucia.
-          </Text>
-        </View>
-      );
-    }
-    if (type === 'uv') {
-      const spf =
-        uvIndex === null ? '—' : uvIndex >= 8 ? 'SPF 50+' : uvIndex >= 6 ? 'SPF 30–50' : uvIndex >= 3 ? 'SPF 15–30' : 'Niepotrzebny';
-      return (
-        <View style={styles.bubble}>
-          <Text style={styles.bubbleTitle}>☀ Indeks UV · {uvIndex === null ? '—' : Math.round(uvIndex)} / 11</Text>
-          <Text style={styles.bubbleAdvice}>
-            Maksimum dziś: {dailyUvMax === null ? '—' : Math.round(dailyUvMax)} · Zalecany filtr: {spf}.
-          </Text>
-        </View>
-      );
-    }
+
+    const isLeft = type === 'sun' || type === 'cloudiness' || type === 'uv';
     return (
-      <View style={styles.bubble}>
-        <Text style={styles.bubbleTitle}>⏱ Ciśnienie atmosferyczne · {pressureText}</Text>
-        <Text style={styles.bubbleAdvice}>
-          Układ baryczny: {pressureDesc}.{' '}
-          {pressure != null && pressure > 1020
-            ? 'Wyż sprzyja stabilnej aurze.'
-            : pressure != null && pressure < 1005
-              ? 'Niż może powodować znużenie u meteopatów.'
-              : 'Ciśnienie w normie barycznej.'}
-        </Text>
+      <View style={styles.bubbleWrap}>
+        <View style={[styles.bubblePointer, { left: isLeft ? '25%' : '75%' }]} />
+        <View style={styles.bubble}>
+          <View style={styles.bubbleHead}>
+            <View style={styles.bubbleTitleRow}>
+              <Icon name={icon} size={16} color={iconColor} strokeWidth={2.2} />
+              <Text style={styles.bubbleTitle} numberOfLines={1}>
+                {title}
+              </Text>
+              <View style={styles.bubbleBadge}>
+                <Text style={styles.bubbleBadgeText} numberOfLines={1}>
+                  {badge}
+                </Text>
+              </View>
+            </View>
+            <Pressable onPress={() => setSelected(null)} style={styles.bubbleClose} accessibilityLabel="Zamknij dymek">
+              <Icon name="x" size={13} color="#d4d4d8" strokeWidth={2.4} />
+            </Pressable>
+          </View>
+          {content}
+        </View>
       </View>
     );
   };
 
   return (
     <View style={styles.gridWrap}>
-      {/* Row 1: Sun & Visibility */}
+      <View style={styles.gridHeader}>
+        <View style={styles.gridHeaderLeft}>
+          <Icon name="compass" size={14} color="#60a5fa" strokeWidth={2.2} />
+          <Text style={styles.gridHeaderTitle}>WSKAŹNIKI POGODOWE</Text>
+        </View>
+        <Text style={styles.gridHeaderHint}>Dotknij kafelek</Text>
+      </View>
+
+      {/* ROW 1: Sun/Moon + Visibility */}
       <View style={styles.row}>
-        <Pressable onPress={() => toggle('sun')} style={[styles.tile, selected === 'sun' && styles.tileActive]}>
-          <Text style={styles.tileHead}>SŁOŃCE</Text>
-          <UniversalSvg xml={sunArcSvg} width="100%" height={36} />
-          <View style={styles.sunTimes}>
-            <Text style={styles.tileSub}>↑ {formatTime(sunrise)}</Text>
-            <Text style={[styles.tileSub, { color: '#fcd34d' }]}>↓ {formatTime(sunset)}</Text>
+        <Pressable
+          onPress={() => toggle('sun')}
+          style={cardStyle('sun')}
+          accessibilityState={{ expanded: isActive('sun') }}
+        >
+          <TileHeader
+            icon={sunArc.isDay ? 'sunrise' : 'moon'}
+            color={sunArc.isDay ? '#fbbf24' : '#818cf8'}
+            badgeBg={sunArc.isDay ? 'rgba(251,191,36,0.15)' : 'rgba(129,140,248,0.15)'}
+            title={sunArc.isDay ? 'Słońce' : 'Księżyc'}
+            active={isActive('sun')}
+            accentColor={ACCENTS.sun.color}
+          />
+          {sunArc.isDay ? (
+            <View>
+              <View style={styles.sunTopRow}>
+                <Text style={styles.sunValue}>{formatTime(sunrise) || '—'}</Text>
+                <Text style={styles.countdown} numberOfLines={1}>
+                  {compact ? sunArc.countdown.replace('Zachód ', '') : sunArc.countdown}
+                </Text>
+              </View>
+              <View style={styles.sunArcWrap}>
+                <UniversalSvg xml={sunArcSvg} width="100%" height={34} />
+              </View>
+              <View style={styles.sunFooter}>
+                <Text style={styles.sunFooterText}>{`Zachód:\n${formatTime(sunset) || '—'}`}</Text>
+                <View style={styles.moonPhaseRow}>
+                  <Text style={styles.moonPhaseIcon}>{moonPhaseInfo.icon}</Text>
+                  <Text style={styles.moonPhaseText} numberOfLines={1}>
+                    {moonPhaseInfo.label}
+                  </Text>
+                </View>
+              </View>
+            </View>
+          ) : (
+            <View>
+              <Text style={styles.moonName} numberOfLines={1}>
+                {moon.name}
+              </Text>
+              <Text style={styles.moonIllum} numberOfLines={1}>
+                {moon.illumination}% tarczy ({moonPhaseInfo.icon})
+              </Text>
+              <Bar pct={moon.illumination} colors={['#818cf8', '#a855f7']} />
+            </View>
+          )}
+        </Pressable>
+
+        <Pressable
+          onPress={() => toggle('visibility')}
+          style={cardStyle('visibility')}
+          accessibilityState={{ expanded: isActive('visibility') }}
+        >
+          <TileHeader
+            icon="eye"
+            color="#34d399"
+            badgeBg="rgba(52,211,153,0.15)"
+            title="Widoczność"
+            active={isActive('visibility')}
+            accentColor={ACCENTS.visibility.color}
+          />
+          <View>
+            <View style={styles.valueBaselineRow}>
+              <Text style={styles.tileValue}>{visibilityInfo.km}</Text>
+              {visibilityMeters !== null ? <Text style={styles.unitSmall}>km</Text> : null}
+            </View>
+            <Text style={[styles.subLabel, { color: visibilityInfo.color }]} numberOfLines={1}>
+              {visibilityInfo.label}
+            </Text>
           </View>
-        </Pressable>
-
-        <Pressable onPress={() => toggle('visibility')} style={[styles.tile, selected === 'visibility' && styles.tileActive]}>
-          <Text style={styles.tileHead}>WIDOCZNOŚĆ</Text>
-          <Text style={styles.tileVal}>{visText}</Text>
-          <Text style={[styles.tileSub, { color: visInfo.color }]} numberOfLines={1}>
-            {visInfo.label}
-          </Text>
+          <Bar
+            pct={visibilityMeters === null ? 0 : Math.min(100, Math.max(15, (visibilityMeters / 10000) * 100))}
+            colors={['#34d399', '#2dd4bf']}
+          />
         </Pressable>
       </View>
-      {selected === 'sun' || selected === 'visibility' ? renderDetailBubble(selected) : null}
+      {selected === 'sun' || selected === 'visibility' ? renderBubble(selected) : null}
 
-      {/* Row 2: Cloudiness & Humidity */}
+      {/* ROW 2: Cloudiness + Humidity */}
       <View style={styles.row}>
-        <Pressable onPress={() => toggle('cloudiness')} style={[styles.tile, selected === 'cloudiness' && styles.tileActive]}>
-          <Text style={styles.tileHead}>ZACHMURZENIE</Text>
-          <Text style={styles.tileVal}>{cloudInfo.percent}%</Text>
-          <View style={styles.miniBar}>
-            <View style={[styles.miniBarFill, { width: `${cloudInfo.percent}%`, backgroundColor: '#38bdf8' }]} />
+        <Pressable
+          onPress={() => toggle('cloudiness')}
+          style={cardStyle('cloudiness')}
+          accessibilityState={{ expanded: isActive('cloudiness') }}
+        >
+          <TileHeader
+            icon="cloud"
+            color="#38bdf8"
+            badgeBg="rgba(56,189,248,0.15)"
+            title="Zachmurzenie"
+            active={isActive('cloudiness')}
+            accentColor={ACCENTS.cloudiness.color}
+          />
+          <View>
+            <Text style={styles.tileValue}>{cloudCoverInfo.percent}%</Text>
+            <Text style={[styles.subLabel, { color: '#d4d4d8' }]} numberOfLines={1}>
+              {cloudCoverInfo.label}
+            </Text>
           </View>
-          <Text style={styles.tileSub} numberOfLines={1}>
-            {cloudInfo.label}
-          </Text>
+          <Bar pct={Math.min(100, Math.max(10, cloudCoverInfo.percent))} colors={['#38bdf8', '#818cf8']} />
         </Pressable>
 
-        <Pressable onPress={() => toggle('humidity')} style={[styles.tile, selected === 'humidity' && styles.tileActive]}>
-          <Text style={styles.tileHead}>WILGOTNOŚĆ</Text>
-          <Text style={styles.tileVal}>{Math.round(humidity)}%</Text>
-          <Text style={styles.tileSub}>Punkt rosy {formatTemp(dewPoint)}</Text>
+        <Pressable
+          onPress={() => toggle('humidity')}
+          style={cardStyle('humidity')}
+          accessibilityState={{ expanded: isActive('humidity') }}
+        >
+          <TileHeader
+            icon="droplets"
+            color="#22d3ee"
+            badgeBg="rgba(34,211,238,0.15)"
+            title="Wilgotność"
+            active={isActive('humidity')}
+            accentColor={ACCENTS.humidity.color}
+          />
+          <View>
+            <Text style={styles.tileValue}>{Math.round(humidity)}%</Text>
+            <Text style={[styles.subLabel, { color: '#a1a1aa' }]} numberOfLines={1}>
+              Punkt rosy: {formatTemp(dewPoint)}
+            </Text>
+          </View>
+          <Bar pct={humidity} colors={['#22d3ee', '#3b82f6']} />
         </Pressable>
       </View>
-      {selected === 'cloudiness' || selected === 'humidity' ? renderDetailBubble(selected) : null}
+      {selected === 'cloudiness' || selected === 'humidity' ? renderBubble(selected) : null}
 
-      {/* Row 3: UV & Pressure */}
+      {/* ROW 3: UV + Pressure */}
       <View style={styles.row}>
-        <Pressable onPress={() => toggle('uv')} style={[styles.tile, selected === 'uv' && styles.tileActive]}>
-          <Text style={styles.tileHead}>INDEKS UV</Text>
-          <Text style={[styles.tileVal, { color: uvCol }]}>{uvIndex === null ? '—' : Math.round(uvIndex)}</Text>
-          <Text style={styles.tileSub}>
-            {uvLabel} · max {dailyUvMax === null ? '—' : Math.round(dailyUvMax)}
-          </Text>
+        <Pressable
+          onPress={() => toggle('uv')}
+          style={cardStyle('uv')}
+          accessibilityState={{ expanded: isActive('uv') }}
+        >
+          <TileHeader
+            icon="sun"
+            color="#facc15"
+            badgeBg="rgba(250,204,21,0.15)"
+            title="Indeks UV"
+            active={isActive('uv')}
+            accentColor={ACCENTS.uv.color}
+          />
+          <View>
+            <View style={styles.valueBaselineRow}>
+              {uvIndex === null ? (
+                <Text style={styles.tileValue}>—</Text>
+              ) : (
+                <>
+                  <Text style={styles.tileValue}>{Math.round(uvIndex)}</Text>
+                  <Text style={styles.unitSmall}>/ 11</Text>
+                </>
+              )}
+            </View>
+            <Text style={[styles.subLabel, { color: '#fde047' }]} numberOfLines={1}>
+              {uvLabel}
+            </Text>
+          </View>
+          <Bar
+            pct={Math.min(100, Math.round(((uvIndex ?? 0) / 11) * 100))}
+            colors={['#34d399', '#fbbf24', '#a855f7']}
+          />
         </Pressable>
 
-        <Pressable onPress={() => toggle('pressure')} style={[styles.tile, selected === 'pressure' && styles.tileActive]}>
-          <Text style={styles.tileHead}>CIŚNIENIE</Text>
-          <Text style={styles.tileVal}>{pressure == null ? '—' : Math.round(pressure)}</Text>
-          <Text style={styles.tileSub}>hPa · {pressureDesc}</Text>
+        <Pressable
+          onPress={() => toggle('pressure')}
+          style={cardStyle('pressure')}
+          accessibilityState={{ expanded: isActive('pressure') }}
+        >
+          <TileHeader
+            icon="gauge"
+            color="#c084fc"
+            badgeBg="rgba(192,132,252,0.15)"
+            title="Ciśnienie"
+            active={isActive('pressure')}
+            accentColor={ACCENTS.pressure.color}
+          />
+          <View>
+            <Text style={styles.tileValue} numberOfLines={1}>
+              {pressureText}
+            </Text>
+            <Text style={[styles.subLabel, { color: '#d8b4fe' }]} numberOfLines={1}>
+              {pressureDesc}
+            </Text>
+          </View>
+          <Bar
+            pct={pressure == null ? 0 : Math.min(100, Math.max(10, ((pressure - 970) / 70) * 100))}
+            colors={['#c084fc', '#6366f1']}
+          />
         </Pressable>
       </View>
-      {selected === 'uv' || selected === 'pressure' ? renderDetailBubble(selected) : null}
+      {selected === 'uv' || selected === 'pressure' ? renderBubble(selected) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   gridWrap: {
-    marginTop: 12,
-    gap: 8,
+    gap: 10,
   },
-  row: {
+  gridHeader: {
     flexDirection: 'row',
-    gap: 8,
-  },
-  tile: {
-    flex: 1,
-    minHeight: 88,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.12)',
-    backgroundColor: 'rgba(11,13,20,0.72)',
-    padding: 12,
+    alignItems: 'center',
     justifyContent: 'space-between',
+    paddingHorizontal: 4,
   },
-  tileActive: {
-    borderColor: 'rgba(96,165,250,0.55)',
-    backgroundColor: 'rgba(15,23,42,0.86)',
+  gridHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
-  tileHead: {
-    fontSize: 9.5,
+  gridHeaderTitle: {
+    fontSize: 10,
+    lineHeight: 13,
     fontWeight: '700',
     letterSpacing: 0.6,
     color: '#a1a1aa',
   },
-  tileVal: {
-    fontSize: 22,
-    fontWeight: '800',
+  gridHeaderHint: {
+    fontSize: 10,
+    fontWeight: '500',
+    color: '#71717a',
+  },
+  row: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  tile: {
+    flex: 1,
+    minWidth: 0,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.10)',
+    backgroundColor: 'rgba(24,24,27,0.5)',
+    paddingHorizontal: 12,
+    paddingVertical: 14,
+    justifyContent: 'space-between',
+    gap: 4,
+    shadowColor: '#000000',
+    shadowOpacity: 0.25,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 4,
+  },
+  tileHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 4,
+    marginBottom: 2,
+  },
+  tileHeadLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    flexShrink: 1,
+    minWidth: 0,
+  },
+  iconBadge: {
+    width: 18,
+    height: 18,
+    borderRadius: 7,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  tileTitle: {
+    fontSize: 9.5,
+    lineHeight: 13,
+    fontWeight: '700',
+    letterSpacing: 0.15,
+    textTransform: 'uppercase',
+    color: '#a1a1aa',
+    flexShrink: 1,
+  },
+  sunValue: {
+    fontSize: 18,
+    lineHeight: 24,
+    fontWeight: '700',
     color: '#ffffff',
     fontVariant: ['tabular-nums'],
-    marginVertical: 2,
+    letterSpacing: -0.3,
   },
-  tileSub: {
-    fontSize: 10.5,
-    color: '#d4d4d8',
+  tileValue: {
+    fontSize: 20,
+    lineHeight: 24,
+    fontWeight: '700',
+    color: '#ffffff',
+    fontVariant: ['tabular-nums'],
+    letterSpacing: -0.3,
+  },
+  valueBaselineRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 6,
+  },
+  unitSmall: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '400',
+    color: '#a1a1aa',
+  },
+  subLabel: {
+    fontSize: 11,
+    lineHeight: 15,
+    fontWeight: '600',
+    marginTop: 2,
+  },
+  sunTopRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: 4,
+  },
+  countdown: {
+    fontSize: 10,
+    lineHeight: 13,
+    fontWeight: '500',
+    color: '#fcd34d',
+    flexShrink: 1,
     fontVariant: ['tabular-nums'],
   },
-  sunTimes: {
+  sunArcWrap: {
+    height: 34,
+    marginTop: 2,
+    width: '100%',
+  },
+  sunFooter: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 4,
+    marginTop: 4,
+    paddingTop: 4,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.05)',
   },
-  miniBar: {
+  sunFooterText: {
+    fontSize: 10,
+    lineHeight: 12,
+    color: '#a1a1aa',
+    fontVariant: ['tabular-nums'],
+    flexShrink: 0,
+  },
+  moonPhaseRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    flexShrink: 1,
+    minWidth: 0,
+  },
+  moonPhaseIcon: {
+    fontSize: 10,
+    lineHeight: 13,
+  },
+  moonPhaseText: {
+    fontSize: 9.5,
+    lineHeight: 12,
+    fontWeight: '500',
+    color: '#a5b4fc',
+    flexShrink: 1,
+  },
+  moonName: {
+    fontSize: 16,
+    lineHeight: 20,
+    fontWeight: '700',
+    color: '#ffffff',
+  },
+  moonIllum: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '600',
+    color: '#a5b4fc',
+    marginTop: 2,
+  },
+  barTrack: {
+    width: '100%',
     height: 4,
     borderRadius: 2,
-    backgroundColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: 'rgba(255,255,255,0.10)',
     overflow: 'hidden',
-    marginVertical: 3,
+    marginTop: 8,
   },
-  miniBarFill: {
+  barFill: {
     height: 4,
     borderRadius: 2,
+  },
+  bubbleWrap: {
+    position: 'relative',
+    marginTop: 2,
+    marginBottom: 2,
+  },
+  bubblePointer: {
+    position: 'absolute',
+    top: -6.5,
+    width: 12,
+    height: 12,
+    marginLeft: -6,
+    backgroundColor: 'rgba(13,13,18,0.96)',
+    borderTopWidth: 1,
+    borderLeftWidth: 1,
+    borderColor: 'rgba(255,255,255,0.25)',
+    transform: [{ rotate: '45deg' }],
+    zIndex: 20,
   },
   bubble: {
-    borderRadius: 18,
+    borderRadius: 24,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.18)',
-    backgroundColor: 'rgba(9,11,18,0.9)',
-    padding: 12,
+    borderColor: 'rgba(255,255,255,0.25)',
+    backgroundColor: 'rgba(13,13,18,0.94)',
+    padding: 16,
+    gap: 12,
+    shadowColor: '#000000',
+    shadowOpacity: 0.65,
+    shadowRadius: 22,
+    shadowOffset: { width: 0, height: 14 },
+    elevation: 14,
+  },
+  bubbleHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     gap: 8,
+  },
+  bubbleTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+    minWidth: 0,
   },
   bubbleTitle: {
     fontSize: 12,
+    lineHeight: 16,
     fontWeight: '700',
     color: '#ffffff',
+    letterSpacing: -0.1,
+    flexShrink: 1,
   },
-  bubbleRow: {
-    flexDirection: 'row',
-    gap: 6,
+  bubbleBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.10)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.10)',
+    flexShrink: 0,
   },
-  bubbleBox: {
-    flex: 1,
-    padding: 8,
+  bubbleBadgeText: {
+    fontSize: 10,
+    lineHeight: 13,
+    fontWeight: '600',
+    color: '#d4d4d8',
+    fontVariant: ['tabular-nums'],
+  },
+  bubbleClose: {
+    width: 24,
+    height: 24,
     borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.10)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  boxRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  box: {
+    flex: 1,
+    minWidth: 0,
+    padding: 10,
+    borderRadius: 16,
     backgroundColor: 'rgba(255,255,255,0.04)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
+    borderColor: 'rgba(255,255,255,0.05)',
   },
   boxLabel: {
-    fontSize: 8.5,
+    fontSize: 10,
+    lineHeight: 13,
     fontWeight: '700',
+    letterSpacing: 0.4,
     color: '#a1a1aa',
+    textTransform: 'uppercase',
   },
-  boxVal: {
-    fontSize: 13,
-    fontWeight: '800',
+  boxValue: {
+    fontSize: 14,
+    lineHeight: 18,
+    fontWeight: '700',
     color: '#ffffff',
     marginTop: 2,
     fontVariant: ['tabular-nums'],
   },
-  bubbleAdvice: {
-    fontSize: 11.5,
+  rowBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    padding: 10,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255,255,255,0.04)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.05)',
+  },
+  rowBoxLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 0,
+  },
+  rowBoxLabel: {
+    fontSize: 12,
     lineHeight: 16,
+    fontWeight: '500',
+    color: '#a1a1aa',
+    flexShrink: 1,
+  },
+  rowBoxValue: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '700',
+    color: '#ffffff',
+    fontVariant: ['tabular-nums'],
+    flexShrink: 1,
+    textAlign: 'right',
+  },
+  advice: {
+    fontSize: 12,
+    lineHeight: 19,
     color: '#d4d4d8',
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 10,
+    overflow: 'hidden',
   },
 });

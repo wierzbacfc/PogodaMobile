@@ -1,17 +1,27 @@
-import React, { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Weather3DIcon } from '../icons/Weather3DIcon';
 import {
   DEFAULT_COMMUTE_HOURS,
   getCommuteAnalysis,
+  type CommuteHourDetail,
   type CommuteHours,
   type CommuteVerdict,
 } from '../lib/cycling';
 import type { AirQualityData, DailyData, HourlyData, SavedLocation } from '../lib/types';
-import { formatTemp, formatVisibilityKm } from '../lib/utils';
+import { formatTemp, getLocationSourceLabel } from '../lib/utils';
 import { getWeatherInfo } from '../lib/weather-codes';
+import { CommuteHoursDialog } from './CommuteHoursDialog';
+import { Icon } from './Icon';
 import { SummaryTiles } from './SummaryTiles';
+import { UniversalSvg } from './UniversalSvg';
+
+function glowSvg(rgb: string): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><radialGradient id="g" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="rgb(${rgb})" stop-opacity="0.28"/><stop offset="55%" stop-color="rgb(${rgb})" stop-opacity="0.10"/><stop offset="100%" stop-color="rgb(${rgb})" stop-opacity="0"/></radialGradient></defs><rect width="100" height="100" fill="url(#g)"/></svg>`;
+}
+const GLOW_DAY = glowSvg('251,191,36');
+const GLOW_NIGHT = glowSvg('129,140,248');
 
 interface HeroCardProps {
   location: SavedLocation;
@@ -31,12 +41,47 @@ interface HeroCardProps {
 
 function getVerdictColors(verdict: CommuteVerdict) {
   if (verdict === 'yes') {
-    return { bg: 'rgba(16,185,129,0.18)', border: 'rgba(52,211,153,0.42)', text: '#6ee7b7' };
+    return { bg: 'rgba(16,185,129,0.2)', border: 'rgba(52,211,153,0.4)', text: '#6ee7b7' };
   }
   if (verdict === 'warning') {
-    return { bg: 'rgba(245,158,11,0.18)', border: 'rgba(251,191,36,0.42)', text: '#fcd34d' };
+    return { bg: 'rgba(245,158,11,0.2)', border: 'rgba(251,191,36,0.4)', text: '#fcd34d' };
   }
-  return { bg: 'rgba(244,63,94,0.2)', border: 'rgba(251,113,133,0.44)', text: '#fda4af' };
+  return { bg: 'rgba(244,63,94,0.2)', border: 'rgba(251,113,133,0.4)', text: '#fda4af' };
+}
+
+function formatUpdatedAt(ts: number, olderDay: boolean): string {
+  const d = new Date(ts);
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  if (olderDay) {
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mo = String(d.getMonth() + 1).padStart(2, '0');
+    return `${dd}.${mo}, ${hh}:${mm}`;
+  }
+  return `${hh}:${mm}`;
+}
+
+function HourMiniCard({ h }: { h: CommuteHourDetail }) {
+  const hasPrecip = (h.precipitation ?? 0) > 0;
+  return (
+    <View style={styles.miniCard}>
+      <Text style={styles.miniTime}>{h.timeStr}</Text>
+      <View style={styles.miniIconWrap}>
+        <Weather3DIcon code={h.weatherCode} isDay={h.isDay} size={20} />
+      </View>
+      <Text style={styles.miniTemp}>{formatTemp(h.temp)}</Text>
+      <Text style={styles.miniFeels}>odcz. {formatTemp(h.feelsLike)}</Text>
+      <View style={[styles.miniPrecipBadge, hasPrecip && styles.miniPrecipBadgeWet]}>
+        <Icon name="droplets" size={7} color={hasPrecip ? '#67e8f9' : '#71717a'} strokeWidth={2.4} />
+        <Text style={[styles.miniPrecipText, hasPrecip && { color: '#67e8f9' }]} numberOfLines={1}>
+          {h.precipitation === null ? '— mm' : hasPrecip ? `${h.precipitation}mm` : '0 mm'}
+        </Text>
+      </View>
+      <Text style={styles.miniWind} numberOfLines={1}>
+        💨 {h.windSpeed} km/h
+      </Text>
+    </View>
+  );
 }
 
 export function HeroCard({
@@ -54,8 +99,27 @@ export function HeroCard({
   commuteHours = DEFAULT_COMMUTE_HOURS,
   onChangeCommuteHours,
 }: HeroCardProps) {
-  const [bikeOpen, setBikeOpen] = useState(false);
-  const [editingHours, setEditingHours] = useState(false);
+  const [expandedCard, setExpandedCard] = useState<'bike' | null>(null);
+  const [hoursDialogOpen, setHoursDialogOpen] = useState(false);
+  const [spin] = useState(() => new Animated.Value(0));
+
+  useEffect(() => {
+    if (!isRefreshing) {
+      spin.stopAnimation();
+      spin.setValue(0);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.timing(spin, {
+        toValue: 1,
+        duration: 900,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      }),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [isRefreshing, spin]);
 
   const currentTemp = hourly.temperature_2m[currentIdx] ?? null;
   const feelsLike = hourly.apparent_temperature[currentIdx] ?? null;
@@ -64,29 +128,36 @@ export function HeroCard({
   const weatherInfo = getWeatherInfo(weatherCode, isDay);
   const minTemp = daily.temperature_2m_min[dailyIdx] ?? null;
   const maxTemp = daily.temperature_2m_max[dailyIdx] ?? null;
-  const visibilityM = hourly.visibility?.[currentIdx] ?? null;
-  const isFog = weatherCode === 45 || weatherCode === 48;
 
   const commute = useMemo(
     () => getCommuteAnalysis(hourly, currentIdx, airQuality ?? undefined, commuteHours),
     [hourly, currentIdx, airQuality, commuteHours],
   );
-  const verdictColors = getVerdictColors(commute.canRideOverall);
 
-  const subtitle =
+  const displaySubtitle =
     location.source === 'gps'
-      ? 'Pozycja GPS'
+      ? getLocationSourceLabel('gps')
       : location.source === 'default'
-        ? 'Lokalizacja domyślna'
-        : location.admin1 || 'Wybrane miasto';
+        ? getLocationSourceLabel('default')
+        : location.admin1 || '';
 
-  const updatedStr = useMemo(() => {
-    if (!lastUpdated) return 'Odśwież';
+  const isOlderDay = useMemo(() => {
+    if (!lastUpdated) return false;
     const d = new Date(lastUpdated);
-    const hh = String(d.getHours()).padStart(2, '0');
-    const mm = String(d.getMinutes()).padStart(2, '0');
-    return isFromCache ? `Zapis · ${hh}:${mm}` : `${hh}:${mm}`;
-  }, [lastUpdated, isFromCache]);
+    const now = new Date();
+    return d.getFullYear() !== now.getFullYear() || d.getMonth() !== now.getMonth() || d.getDate() !== now.getDate();
+  }, [lastUpdated]);
+
+  const [clockNow, setClockNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setClockNow(Date.now()), 60_000);
+    return () => clearInterval(id);
+  }, []);
+  const isStaleCache = isFromCache && (!lastUpdated || clockNow - lastUpdated > 15 * 60 * 1000);
+  const isSaved = isFromCache || isStaleCache;
+  const refreshLabel = lastUpdated
+    ? `${isSaved ? 'Zapis' : ''}${isSaved ? ' · ' : ''}${formatUpdatedAt(lastUpdated, isOlderDay)}`
+    : 'Odśwież';
 
   const hasRange = minTemp !== null && maxTemp !== null;
   const currentPosPct =
@@ -94,47 +165,56 @@ export function HeroCard({
       ? Math.max(0, Math.min(100, ((currentTemp - minTemp) / Math.max(1, maxTemp - minTemp)) * 100))
       : null;
 
-  const shiftHour = (field: 'departure' | 'return', delta: number) => {
-    if (!onChangeCommuteHours) return;
-    const cur = parseInt(commuteHours[field].slice(0, 2), 10);
-    const next = ((cur + delta) % 24 + 24) % 24;
-    const str = `${String(next).padStart(2, '0')}:00`;
-    onChangeCommuteHours({ ...commuteHours, [field]: str });
-  };
+  const spinRotate = spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
 
   return (
-    <View style={styles.card}>
-      {/* Specular top highlight rim like PWA */}
-      <View style={styles.topRim} />
+    <LinearGradient
+      colors={['rgba(24,24,27,0.88)', 'rgba(9,9,11,0.78)', 'rgba(9,9,11,0.88)']}
+      locations={[0, 0.5, 1]}
+      start={{ x: 0.5, y: 0 }}
+      end={{ x: 0.5, y: 1 }}
+      style={styles.card}
+    >
+      {/* Specular top highlight rim */}
+      <LinearGradient
+        colors={['rgba(255,255,255,0)', 'rgba(255,255,255,0.3)', 'rgba(255,255,255,0)']}
+        start={{ x: 0, y: 0.5 }}
+        end={{ x: 1, y: 0.5 }}
+        style={styles.topRim}
+      />
 
-      {/* 1. Header: City + Freshness refresh button */}
+      {/* 1. Header: City + freshness refresh pill */}
       <View style={styles.header}>
         <Pressable onPress={onOpenCities} style={styles.cityLeft}>
           <View style={styles.pinBadge}>
-            <Text style={styles.pinIcon}>{location.source === 'gps' ? '➤' : '●'}</Text>
+            <Icon name={location.source === 'gps' ? 'navigation-2' : 'map-pin'} size={14} color="#60a5fa" strokeWidth={2.2} />
           </View>
           <View style={styles.cityTextCol}>
             <Text style={styles.cityName} numberOfLines={1}>
               {location.name}
             </Text>
-            <Text style={styles.citySub} numberOfLines={1}>
-              {subtitle}
-            </Text>
+            {displaySubtitle ? (
+              <Text style={styles.citySub} numberOfLines={1}>
+                {displaySubtitle}
+              </Text>
+            ) : null}
           </View>
         </Pressable>
 
         <Pressable
           onPress={onRefresh}
           disabled={isRefreshing}
-          style={[styles.refreshPill, isFromCache && styles.refreshPillStale]}
+          style={[styles.refreshPill, isSaved && styles.refreshPillSaved]}
+          accessibilityLabel={refreshLabel}
         >
-          <View
-            style={[
-              styles.liveDot,
-              { backgroundColor: isRefreshing ? '#60a5fa' : isFromCache ? '#fbbf24' : '#34d399' },
-            ]}
-          />
-          <Text style={styles.refreshText}>{isRefreshing ? 'Odświeżam...' : updatedStr}</Text>
+          {isRefreshing ? (
+            <Animated.View style={{ transform: [{ rotate: spinRotate }] }}>
+              <Icon name="refresh-cw" size={11} color="#60a5fa" strokeWidth={2.4} />
+            </Animated.View>
+          ) : (
+            <View style={[styles.liveDot, isSaved ? styles.liveDotSaved : styles.liveDotFresh]} />
+          )}
+          <Text style={[styles.refreshText, isSaved && { color: 'rgba(253,230,138,0.9)' }]}>{refreshLabel}</Text>
         </Pressable>
       </View>
 
@@ -153,18 +233,18 @@ export function HeroCard({
             <Text style={styles.feelsVal}>{formatTemp(feelsLike)}</Text>
           </View>
 
-          {hasRange ? (
+          {minTemp !== null || maxTemp !== null ? (
             <View style={styles.rangeCapsule}>
               <View style={styles.rangeEnd}>
-                <View style={styles.upBadge}>
-                  <Text style={styles.upArrow}>↑</Text>
+                <View style={styles.rangeBadgeAmber}>
+                  <Icon name="arrow-up" size={9} color="#fbbf24" strokeWidth={2.8} />
                 </View>
                 <Text style={styles.maxText}>{formatTemp(maxTemp)}</Text>
               </View>
 
               <View style={styles.spectrumTrack}>
                 <LinearGradient
-                  colors={['#22d3ee', '#34d399', '#fbbf24']}
+                  colors={['rgba(34,211,238,0.8)', 'rgba(52,211,153,0.8)', 'rgba(251,191,36,0.8)']}
                   start={{ x: 0, y: 0.5 }}
                   end={{ x: 1, y: 0.5 }}
                   style={styles.spectrumFill}
@@ -175,8 +255,8 @@ export function HeroCard({
               </View>
 
               <View style={styles.rangeEnd}>
-                <View style={styles.downBadge}>
-                  <Text style={styles.downArrow}>↓</Text>
+                <View style={styles.rangeBadgeCyan}>
+                  <Icon name="arrow-down" size={9} color="#22d3ee" strokeWidth={2.8} />
                 </View>
                 <Text style={styles.minText}>{formatTemp(minTemp)}</Text>
               </View>
@@ -186,26 +266,29 @@ export function HeroCard({
 
         <View style={styles.coreRight}>
           <View style={styles.iconCenter}>
-            <Weather3DIcon code={weatherCode} isDay={isDay} size={84} />
+            <View style={styles.iconGlow} pointerEvents="none">
+              <UniversalSvg xml={isDay ? GLOW_DAY : GLOW_NIGHT} width={150} height={150} />
+            </View>
+            <Weather3DIcon code={weatherCode} isDay={isDay} size={80} />
             <Text style={styles.condLabel} numberOfLines={2}>
               {weatherInfo.label}
-              {isFog ? ` · ${formatVisibilityKm(visibilityM)}` : ''}
             </Text>
           </View>
         </View>
       </View>
 
-      {/* 3. Compact 48px Wind & AQI Summary Tiles (PWA layout) */}
+      {/* 3. Wind & AQI Summary Tiles + WindAirDetails bubble */}
       <SummaryTiles hourly={hourly} currentIdx={currentIdx} airQuality={airQuality} />
 
-      {/* 4. Commute / Rower Bar (PWA parity) */}
+      {/* 4. Commute / Rower Bar */}
       <Pressable
-        onPress={() => setBikeOpen(prev => !prev)}
-        style={[styles.bikeBar, bikeOpen && styles.bikeBarOpen]}
+        onPress={() => setExpandedCard(prev => (prev === 'bike' ? null : 'bike'))}
+        style={[styles.bikeBar, expandedCard === 'bike' && styles.bikeBarOpen]}
+        accessibilityState={{ expanded: expandedCard === 'bike' }}
       >
         <View style={styles.bikeLeft}>
           <View style={styles.bikeIconBox}>
-            <Text style={styles.bikeEmoji}>🚲</Text>
+            <Icon name="bike" size={12} color="#34d399" strokeWidth={2.2} />
           </View>
           <Text style={styles.bikeSchedule} numberOfLines={1}>
             Rower • {commute.compactSchedule}
@@ -213,125 +296,142 @@ export function HeroCard({
         </View>
 
         <View style={styles.bikeRight}>
-          <View
-            style={[
-              styles.bikeBadge,
-              { backgroundColor: verdictColors.bg, borderColor: verdictColors.border },
-            ]}
-          >
-            <Text style={[styles.bikeBadgeText, { color: verdictColors.text }]}>
+          <View style={[styles.bikeBadge, { backgroundColor: verdictColorsFor(commute.canRideOverall).bg, borderColor: verdictColorsFor(commute.canRideOverall).border }]}>
+            <Text style={[styles.bikeBadgeText, { color: verdictColorsFor(commute.canRideOverall).text }]}>
               {commute.compactReason}
             </Text>
           </View>
-          <Text style={styles.bikeChevron}>{bikeOpen ? '▲' : '▼'}</Text>
+          <Icon
+            name="chevron-down"
+            size={13}
+            color={expandedCard === 'bike' ? '#34d399' : '#a1a1aa'}
+            strokeWidth={2.2}
+            style={expandedCard === 'bike' ? { transform: [{ rotate: '180deg' }] } : undefined}
+          />
         </View>
       </Pressable>
 
-      {bikeOpen ? (
-        <View style={styles.bikeBubble}>
-          <View style={styles.bikeBubbleHead}>
-            <Text style={styles.bikeBubbleTitle}>Rower • {commute.contextTitle}</Text>
-            <Pressable
-              onPress={() => setEditingHours(prev => !prev)}
-              style={styles.hoursBtn}
-            >
-              <Text style={styles.hoursBtnText}>{editingHours ? 'Gotowe' : 'Godziny'}</Text>
-            </Pressable>
-          </View>
+      {/* Bike speech bubble */}
+      {expandedCard === 'bike' ? (
+        <View style={styles.bubbleWrap}>
+          <View style={styles.bubbleOuter}>
+            <View style={styles.bubblePointer} />
 
-          {editingHours ? (
-            <View style={styles.hoursEditor}>
-              <View style={styles.hourControl}>
-                <Text style={styles.hourControlLabel}>Wyjazd</Text>
-                <View style={styles.stepper}>
-                  <Pressable onPress={() => shiftHour('departure', -1)} style={styles.stepBtn}>
-                    <Text style={styles.stepText}>−</Text>
-                  </Pressable>
-                  <Text style={styles.stepVal}>{commuteHours.departure}</Text>
-                  <Pressable onPress={() => shiftHour('departure', 1)} style={styles.stepBtn}>
-                    <Text style={styles.stepText}>+</Text>
-                  </Pressable>
-                </View>
+            {/* Bubble header */}
+            <View style={styles.bubbleHead}>
+              <View style={styles.bubbleTitleRow}>
+                <Icon name="bike" size={15} color="#34d399" strokeWidth={2.2} />
+                <Text style={styles.bubbleTitle} numberOfLines={1}>
+                  Rower • {commute.contextTitle}
+                </Text>
               </View>
-              <View style={styles.hourControl}>
-                <Text style={styles.hourControlLabel}>Powrót</Text>
-                <View style={styles.stepper}>
-                  <Pressable onPress={() => shiftHour('return', -1)} style={styles.stepBtn}>
-                    <Text style={styles.stepText}>−</Text>
-                  </Pressable>
-                  <Text style={styles.stepVal}>{commuteHours.return}</Text>
-                  <Pressable onPress={() => shiftHour('return', 1)} style={styles.stepBtn}>
-                    <Text style={styles.stepText}>+</Text>
-                  </Pressable>
-                </View>
+              <View style={styles.bubbleActions}>
+                <Pressable onPress={() => setHoursDialogOpen(true)} style={styles.hoursBtn}>
+                  <Icon name="clock" size={13} color="#6ee7b7" strokeWidth={2.2} />
+                  <Text style={styles.hoursBtnText}>Godziny</Text>
+                </Pressable>
+                <Pressable onPress={() => setExpandedCard(null)} style={styles.bubbleClose} accessibilityLabel="Zamknij">
+                  <Icon name="x" size={13} color="#d4d4d8" strokeWidth={2.4} />
+                </Pressable>
               </View>
             </View>
-          ) : null}
 
-          <Text style={styles.bikeAdvice}>{commute.detailedAdvice}</Text>
-
-          {/* Nearest 4 hours */}
-          <View style={styles.bikeHoursRow}>
-            {commute.immediateHours.map(hr => (
-              <View key={`${hr.dateStr}-${hr.timeStr}`} style={styles.bikeHourPill}>
-                <Text style={styles.bikeHrTime}>{hr.timeStr}</Text>
-                <Text style={styles.bikeHrTemp}>{formatTemp(hr.temp)}</Text>
-                <Text style={styles.bikeHrSub}>
-                  {hr.windSpeed ? `${Math.round(hr.windSpeed)} km/h` : '—'}
-                </Text>
-                <Text style={[styles.bikeHrRain, !hr.isRain && { color: '#71717a' }]}>
-                  {hr.precipitation && hr.precipitation >= 0.1
-                    ? `${hr.precipitation.toFixed(1)} mm`
-                    : 'sucho'}
-                </Text>
+            {/* Section 1: Najbliższe godziny */}
+            <View style={styles.sectionCard}>
+              <View style={styles.sectionHeadRow}>
+                <View style={styles.sectionTitleRow}>
+                  <Icon name="clock" size={11} color="#34d399" strokeWidth={2.4} />
+                  <Text style={styles.sectionTitle}>Najbliższe godziny</Text>
+                </View>
+                <Text style={styles.sectionHint}>Bieżące warunki</Text>
               </View>
-            ))}
+              <View style={styles.hoursGrid}>
+                {commute.immediateHours.map((hr, idx) => (
+                  <HourMiniCard key={`${hr.dateStr}-${hr.timeStr}-${idx}`} h={hr} />
+                ))}
+              </View>
+            </View>
+
+            {/* Section 2: Okna dojazdów */}
+            <View style={{ gap: 8 }}>
+              <View style={styles.sectionTitleRow}>
+                <Icon name="bike" size={11} color="#60a5fa" strokeWidth={2.4} />
+                <Text style={styles.sectionTitle}>Okna dojazdów • {commute.targetDateFormatted}</Text>
+              </View>
+
+              {commute.windows.map((win, wIdx) => {
+                const wc = getVerdictColors(win.canRide);
+                const nextDay = win.dateStr !== commute.targetDateStr;
+                return (
+                  <View key={`${win.type}-${win.dateStr}-${wIdx}`} style={styles.windowCard}>
+                    <View style={styles.windowHeadRow}>
+                      <View style={styles.windowTitleRow}>
+                        <Icon
+                          name={win.type === 'morning' ? 'sunrise' : 'sunset'}
+                          size={13}
+                          color={win.type === 'morning' ? '#fbbf24' : '#fb923c'}
+                          strokeWidth={2.2}
+                        />
+                        <Text style={styles.windowTitle} numberOfLines={1}>
+                          {win.title}
+                        </Text>
+                        <Text style={styles.windowTime} numberOfLines={1}>
+                          ({win.timeRange}
+                          {nextDay ? ', następnego dnia' : ''})
+                        </Text>
+                      </View>
+                      <View style={[styles.windowBadge, { backgroundColor: wc.bg, borderColor: wc.border }]}>
+                        <Text style={[styles.windowBadgeText, { color: wc.text }]}>{win.verdictLabel}</Text>
+                      </View>
+                    </View>
+                    <View style={styles.hoursGrid}>
+                      {win.hours.map((hr, idx) => (
+                        <HourMiniCard key={`${hr.dateStr}-${hr.timeStr}-${idx}`} h={hr} />
+                      ))}
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
           </View>
-
-          {/* Commute Windows */}
-          {commute.windows.map(win => {
-            const wc = getVerdictColors(win.canRide);
-            return (
-              <View key={`${win.type}-${win.dateStr}`} style={styles.windowRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.windowTitle}>
-                    {win.title} · {win.timeRange}
-                  </Text>
-                  <Text style={styles.windowSub}>
-                    {win.tempMin}–{win.tempMax}° · wiatr {Math.round(win.avgWind)} (porywy{' '}
-                    {Math.round(win.maxGusts)}) km/h ·{' '}
-                    {win.totalPrecip > 0 ? `${win.totalPrecip.toFixed(1)} mm` : 'sucho'}
-                  </Text>
-                </View>
-                <View style={[styles.bikeBadge, { backgroundColor: wc.bg, borderColor: wc.border }]}>
-                  <Text style={[styles.bikeBadgeText, { color: wc.text }]}>{win.verdictLabel}</Text>
-                </View>
-              </View>
-            );
-          })}
         </View>
       ) : null}
-    </View>
+
+      {hoursDialogOpen ? (
+        <CommuteHoursDialog
+          initialHours={commuteHours}
+          onSave={next => onChangeCommuteHours?.(next)}
+          onClose={() => setHoursDialogOpen(false)}
+        />
+      ) : null}
+    </LinearGradient>
   );
+}
+
+function verdictColorsFor(verdict: CommuteVerdict) {
+  return getVerdictColors(verdict);
 }
 
 const styles = StyleSheet.create({
   card: {
     borderRadius: 24,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.16)',
-    backgroundColor: 'rgba(11,13,20,0.78)',
+    borderColor: 'rgba(255,255,255,0.15)',
     padding: 14,
     gap: 8,
     overflow: 'hidden',
+    shadowColor: '#000000',
+    shadowOpacity: 0.6,
+    shadowRadius: 24,
+    shadowOffset: { width: 0, height: 16 },
+    elevation: 10,
   },
   topRim: {
     position: 'absolute',
     top: 0,
-    left: 28,
-    right: 28,
+    left: 32,
+    right: 32,
     height: 1,
-    backgroundColor: 'rgba(255,255,255,0.28)',
   },
   header: {
     flexDirection: 'row',
@@ -342,36 +442,35 @@ const styles = StyleSheet.create({
   cityLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
     flex: 1,
     minWidth: 0,
   },
   pinBadge: {
     width: 28,
     height: 28,
-    borderRadius: 10,
-    backgroundColor: 'rgba(59,130,246,0.18)',
+    borderRadius: 12,
+    backgroundColor: 'rgba(59,130,246,0.15)',
     borderWidth: 1,
-    borderColor: 'rgba(96,165,250,0.34)',
+    borderColor: 'rgba(96,165,250,0.25)',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  pinIcon: {
-    fontSize: 12,
-    color: '#60a5fa',
+    flexShrink: 0,
   },
   cityTextCol: {
     flex: 1,
     minWidth: 0,
   },
   cityName: {
-    fontSize: 19,
+    fontSize: 20,
+    lineHeight: 23,
     fontWeight: '700',
     color: '#ffffff',
-    letterSpacing: -0.3,
+    letterSpacing: -0.5,
   },
   citySub: {
     fontSize: 11,
+    lineHeight: 13,
     color: '#d4d4d8',
     marginTop: 1,
   },
@@ -379,25 +478,39 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
     borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    backgroundColor: 'rgba(255,255,255,0.04)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.12)',
+    borderColor: 'rgba(255,255,255,0.1)',
+    flexShrink: 0,
   },
-  refreshPillStale: {
-    backgroundColor: 'rgba(245,158,11,0.14)',
-    borderColor: 'rgba(251,191,36,0.3)',
+  refreshPillSaved: {
+    backgroundColor: 'rgba(245,158,11,0.1)',
+    borderColor: 'rgba(251,191,36,0.25)',
   },
   liveDot: {
     width: 6,
     height: 6,
     borderRadius: 3,
   },
+  liveDotFresh: {
+    backgroundColor: '#34d399',
+    shadowColor: '#34d399',
+    shadowOpacity: 0.8,
+    shadowRadius: 3,
+  },
+  liveDotSaved: {
+    backgroundColor: '#fbbf24',
+    shadowColor: '#fbbf24',
+    shadowOpacity: 0.8,
+    shadowRadius: 3,
+  },
   refreshText: {
     fontSize: 11,
-    fontWeight: '600',
+    lineHeight: 13,
+    fontWeight: '500',
     color: '#e4e4e7',
     fontVariant: ['tabular-nums'],
   },
@@ -407,7 +520,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 8,
     paddingHorizontal: 2,
-    paddingVertical: 2,
   },
   coreLeft: {
     flexShrink: 0,
@@ -420,87 +532,85 @@ const styles = StyleSheet.create({
     fontSize: 64,
     fontWeight: '200',
     color: '#ffffff',
-    lineHeight: 68,
+    lineHeight: 66,
     letterSpacing: -3,
     fontVariant: ['tabular-nums'],
+    textShadowColor: 'rgba(0,0,0,0.35)',
+    textShadowOffset: { width: 0, height: 2 },
+    textShadowRadius: 4,
   },
   degreeSign: {
     fontSize: 34,
+    lineHeight: 40,
     fontWeight: '300',
     color: '#22d3ee',
-    marginLeft: 2,
-    marginTop: 4,
+    marginLeft: 4,
   },
   feelsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    marginTop: 2,
+    gap: 6,
+    marginTop: 4,
   },
   feelsLabel: {
     fontSize: 12,
-    color: '#d4d4d8',
+    color: '#e4e4e7',
     fontWeight: '500',
   },
   feelsVal: {
     fontSize: 12,
     color: '#ffffff',
-    fontWeight: '800',
+    fontWeight: '700',
     fontVariant: ['tabular-nums'],
   },
   rangeCapsule: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
-    marginTop: 6,
-    paddingHorizontal: 9,
+    gap: 8,
+    marginTop: 5,
+    paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.05)',
+    backgroundColor: 'rgba(255,255,255,0.04)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.11)',
+    borderColor: 'rgba(255,255,255,0.1)',
     alignSelf: 'flex-start',
+    shadowColor: '#000000',
+    shadowOpacity: 0.35,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 4,
   },
   rangeEnd: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
   },
-  upBadge: {
-    width: 15,
-    height: 15,
-    borderRadius: 8,
+  rangeBadgeAmber: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
     backgroundColor: 'rgba(245,158,11,0.2)',
     borderWidth: 1,
-    borderColor: 'rgba(251,191,36,0.35)',
+    borderColor: 'rgba(251,191,36,0.3)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  upArrow: {
-    fontSize: 9,
-    fontWeight: '800',
-    color: '#fbbf24',
+  rangeBadgeCyan: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    backgroundColor: 'rgba(6,182,212,0.2)',
+    borderWidth: 1,
+    borderColor: 'rgba(34,211,238,0.3)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   maxText: {
     fontSize: 11,
     fontWeight: '800',
     color: '#fcd34d',
     fontVariant: ['tabular-nums'],
-  },
-  downBadge: {
-    width: 15,
-    height: 15,
-    borderRadius: 8,
-    backgroundColor: 'rgba(34,211,238,0.2)',
-    borderWidth: 1,
-    borderColor: 'rgba(34,211,238,0.35)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  downArrow: {
-    fontSize: 9,
-    fontWeight: '800',
-    color: '#22d3ee',
   },
   minText: {
     fontSize: 11,
@@ -509,12 +619,12 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   spectrumTrack: {
-    width: 34,
+    width: 36,
     height: 4,
     borderRadius: 2,
-    backgroundColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: 'rgba(255,255,255,0.1)',
     position: 'relative',
-    overflow: 'visible',
+    overflow: 'hidden',
   },
   spectrumFill: {
     position: 'absolute',
@@ -523,62 +633,63 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     borderRadius: 2,
-    opacity: 0.85,
   },
   spectrumDot: {
     position: 'absolute',
-    top: -1,
+    top: 0,
     width: 6,
-    height: 6,
-    borderRadius: 3,
+    height: 4,
+    borderRadius: 2,
     backgroundColor: '#ffffff',
     marginLeft: -3,
   },
   coreRight: {
     flex: 1,
+    minWidth: 0,
     alignItems: 'flex-end',
-    paddingRight: 2,
+    justifyContent: 'center',
+    paddingRight: 4,
   },
   iconCenter: {
     alignItems: 'center',
-    maxWidth: 136,
+    justifyContent: 'center',
   },
   iconGlow: {
     position: 'absolute',
-    top: 4,
-    width: 78,
-    height: 78,
-    borderRadius: 39,
+    top: -35,
+    width: 150,
+    height: 150,
   },
   condLabel: {
     marginTop: 4,
-    fontSize: 12.5,
+    fontSize: 12,
     fontWeight: '700',
     color: '#f4f4f5',
     textAlign: 'center',
     lineHeight: 16,
+    maxWidth: 140,
   },
   bikeBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     minHeight: 36,
-    paddingHorizontal: 8,
+    paddingHorizontal: 12,
     paddingVertical: 6,
-    borderRadius: 15,
+    borderRadius: 16,
     backgroundColor: 'rgba(255,255,255,0.04)',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.1)',
-    marginTop: 2,
+    marginTop: 4,
   },
   bikeBarOpen: {
-    borderColor: 'rgba(52,211,153,0.55)',
+    borderColor: 'rgba(52,211,153,0.6)',
     backgroundColor: 'rgba(255,255,255,0.08)',
   },
   bikeLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 6,
     flex: 1,
     minWidth: 0,
   },
@@ -586,172 +697,261 @@ const styles = StyleSheet.create({
     width: 20,
     height: 20,
     borderRadius: 6,
-    backgroundColor: 'rgba(16,185,129,0.16)',
+    backgroundColor: 'rgba(16,185,129,0.15)',
     borderWidth: 1,
-    borderColor: 'rgba(52,211,153,0.34)',
+    borderColor: 'rgba(52,211,153,0.3)',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  bikeEmoji: {
-    fontSize: 10,
+    flexShrink: 0,
   },
   bikeSchedule: {
-    fontSize: 10.5,
+    fontSize: 11,
     fontWeight: '600',
     color: '#e4e4e7',
     fontVariant: ['tabular-nums'],
+    flexShrink: 1,
   },
   bikeRight: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    marginLeft: 4,
+    gap: 6,
+    marginLeft: 8,
+    flexShrink: 0,
   },
   bikeBadge: {
     paddingHorizontal: 8,
     paddingVertical: 3,
-    borderRadius: 7,
+    borderRadius: 6,
     borderWidth: 1,
   },
   bikeBadgeText: {
-    fontSize: 10,
+    fontSize: 9.5,
+    lineHeight: 11,
     fontWeight: '700',
   },
-  bikeChevron: {
-    fontSize: 9,
-    color: '#a1a1aa',
+  bubbleWrap: {
+    marginTop: 4,
+    position: 'relative',
   },
-  bikeBubble: {
+  bubbleOuter: {
     borderRadius: 16,
-    backgroundColor: 'rgba(8,10,16,0.92)',
+    backgroundColor: 'rgba(9,9,11,0.92)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.18)',
-    padding: 12,
-    gap: 9,
+    borderColor: 'rgba(255,255,255,0.2)',
+    padding: 14,
+    gap: 12,
+    shadowColor: '#000000',
+    shadowOpacity: 0.7,
+    shadowRadius: 20,
+    shadowOffset: { width: 0, height: 16 },
+    elevation: 14,
   },
-  bikeBubbleHead: {
+  bubblePointer: {
+    position: 'absolute',
+    top: -7,
+    left: 18,
+    width: 12,
+    height: 12,
+    backgroundColor: 'rgba(9,9,11,0.95)',
+    borderTopWidth: 1,
+    borderLeftWidth: 1,
+    borderColor: 'rgba(255,255,255,0.25)',
+    transform: [{ rotate: '45deg' }],
+    zIndex: 20,
+  },
+  bubbleHead: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
   },
-  bikeBubbleTitle: {
+  bubbleTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+    minWidth: 0,
+  },
+  bubbleTitle: {
     fontSize: 12,
+    lineHeight: 16,
     fontWeight: '700',
     color: '#ffffff',
+    flexShrink: 1,
+  },
+  bubbleActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 0,
   },
   hoursBtn: {
-    paddingHorizontal: 9,
-    paddingVertical: 4,
+    minHeight: 36,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     borderRadius: 8,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    paddingHorizontal: 8,
   },
   hoursBtnText: {
     fontSize: 11,
-    fontWeight: '700',
-    color: '#6ee7b7',
+    fontWeight: '600',
+    color: '#e4e4e7',
   },
-  hoursEditor: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  hourControl: {
-    flex: 1,
-    padding: 8,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    alignItems: 'center',
-    gap: 5,
-  },
-  hourControlLabel: {
-    fontSize: 10,
-    color: '#a1a1aa',
-    fontWeight: '700',
-  },
-  stepper: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  stepBtn: {
-    width: 26,
-    height: 26,
-    borderRadius: 8,
-    backgroundColor: 'rgba(255,255,255,0.12)',
+  bubbleClose: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255,255,255,0.1)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  stepText: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#ffffff',
-  },
-  stepVal: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: '#ffffff',
-    fontVariant: ['tabular-nums'],
-  },
-  bikeAdvice: {
-    fontSize: 11.5,
-    lineHeight: 16,
-    color: '#d4d4d8',
-  },
-  bikeHoursRow: {
-    flexDirection: 'row',
+  sectionCard: {
+    padding: 10,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.03)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
     gap: 6,
   },
-  bikeHourPill: {
-    flex: 1,
-    borderRadius: 11,
-    backgroundColor: 'rgba(255,255,255,0.04)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.09)',
-    paddingVertical: 6,
-    paddingHorizontal: 4,
-    alignItems: 'center',
-    gap: 2,
-  },
-  bikeHrTime: {
-    fontSize: 9.5,
-    fontWeight: '700',
-    color: '#a1a1aa',
-  },
-  bikeHrTemp: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: '#ffffff',
-    fontVariant: ['tabular-nums'],
-  },
-  bikeHrSub: {
-    fontSize: 9,
-    color: '#93c5fd',
-  },
-  bikeHrRain: {
-    fontSize: 8.5,
-    fontWeight: '700',
-    color: '#38bdf8',
-  },
-  windowRow: {
+  sectionHeadRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
-    padding: 9,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.04)',
+    gap: 6,
+  },
+  sectionTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 1,
+  },
+  sectionTitle: {
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+    color: '#d4d4d8',
+    textTransform: 'uppercase',
+    flexShrink: 1,
+  },
+  sectionHint: {
+    fontSize: 9,
+    color: '#a1a1aa',
+    fontVariant: ['tabular-nums'],
+  },
+  hoursGrid: {
+    flexDirection: 'row',
+    gap: 6,
+    paddingTop: 2,
+  },
+  miniCard: {
+    flex: 1,
+    minWidth: 0,
+    padding: 6,
+    borderRadius: 8,
+    backgroundColor: 'rgba(255,255,255,0.03)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
+    borderColor: 'rgba(255,255,255,0.05)',
+    alignItems: 'center',
+  },
+  miniTime: {
+    fontSize: 10,
+    lineHeight: 12,
+    fontWeight: '700',
+    color: '#ffffff',
+    fontVariant: ['tabular-nums'],
+  },
+  miniIconWrap: {
+    marginVertical: 4,
+  },
+  miniTemp: {
+    fontSize: 11,
+    lineHeight: 13,
+    fontWeight: '800',
+    color: '#ffffff',
+    fontVariant: ['tabular-nums'],
+  },
+  miniFeels: {
+    fontSize: 8,
+    lineHeight: 11,
+    color: '#a1a1aa',
+    marginBottom: 4,
+  },
+  miniPrecipBadge: {
+    width: '100%',
+    paddingVertical: 2,
+    paddingHorizontal: 2,
+    borderRadius: 4,
+    backgroundColor: 'rgba(255,255,255,0.02)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.05)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+  },
+  miniPrecipBadgeWet: {
+    backgroundColor: 'rgba(6,182,212,0.2)',
+    borderColor: 'rgba(34,211,238,0.3)',
+  },
+  miniPrecipText: {
+    fontSize: 8,
+    lineHeight: 10,
+    fontWeight: '700',
+    color: '#a1a1aa',
+    fontVariant: ['tabular-nums'],
+  },
+  miniWind: {
+    fontSize: 8,
+    lineHeight: 11,
+    color: '#a1a1aa',
+    marginTop: 3,
+    fontVariant: ['tabular-nums'],
+  },
+  windowCard: {
+    padding: 10,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.03)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    gap: 6,
+  },
+  windowHeadRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  windowTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    flex: 1,
+    minWidth: 0,
   },
   windowTitle: {
     fontSize: 11,
     fontWeight: '700',
     color: '#ffffff',
+    flexShrink: 0,
   },
-  windowSub: {
+  windowTime: {
     fontSize: 10,
     color: '#a1a1aa',
-    marginTop: 2,
     fontVariant: ['tabular-nums'],
+    flexShrink: 1,
+  },
+  windowBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+    borderWidth: 1,
+    flexShrink: 0,
+  },
+  windowBadgeText: {
+    fontSize: 8,
+    lineHeight: 10,
+    fontWeight: '800',
   },
 });

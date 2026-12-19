@@ -211,19 +211,37 @@ export function getRepresentativeDailyWeatherCode(
   const snowCodes = [56, 57, 66, 67, 71, 73, 75, 77, 85, 86];
   const daySnowHours = dayOnly.filter(h => snowCodes.includes(h.code));
   if (daySnowHours.length >= 2 || (daySnowHours.length >= 1 && precipSum >= 0.2)) {
-    return daySnowHours[0].code;
+    const snowCounts: Record<number, number> = {};
+    daySnowHours.forEach(h => {
+      snowCounts[h.code] = (snowCounts[h.code] || 0) + 1;
+    });
+    const dominantSnow = Object.keys(snowCounts).sort((a, b) => snowCounts[Number(b)] - snowCounts[Number(a)])[0];
+    return dominantSnow ? Number(dominantSnow) : 71;
   }
 
   const rainCodes = [51, 53, 55, 61, 63, 65, 80, 81, 82];
   const dayRainHours = dayOnly.filter(h => rainCodes.includes(h.code));
   const daytimePrecipSum = dayOnly.reduce((acc, h) => acc + h.precip, 0);
-  const hasAnyRainCode = dayRainHours.length > 0 || rainCodes.includes(rawDailyCode);
+  const hasAnyRainCode = dayRainHours.length > 0 || (rawDailyCode && rainCodes.includes(rawDailyCode));
 
   if (hasAnyRainCode && (precipSum >= 0.2 || daytimePrecipSum >= 0.15)) {
     if (dayRainHours.length >= 2 || daytimePrecipSum >= 0.5) {
-      return dayRainHours[0]?.code ?? rawDailyCode ?? 61;
+      const rainCounts: Record<number, number> = {};
+      dayRainHours.forEach(h => {
+        if (rainCodes.includes(h.code)) {
+          rainCounts[h.code] = (rainCounts[h.code] || 0) + 1;
+        }
+      });
+      const dominant = Object.keys(rainCounts).sort((a, b) => rainCounts[Number(b)] - rainCounts[Number(a)])[0];
+      if (dominant) return Number(dominant);
+      if (rawDailyCode && rainCodes.includes(rawDailyCode)) return rawDailyCode;
+      return 61;
+    } else if (dayRainHours.length === 1 || daytimePrecipSum > 0) {
+      const singleCode = dayRainHours[0]?.code;
+      if (singleCode && [80, 81, 82].includes(singleCode)) return singleCode;
+      if (singleCode && [51, 53, 55].includes(singleCode)) return singleCode;
+      return 80;
     }
-    return dayRainHours[0]?.code ?? 80;
   }
 
   const fogHours = dayOnly.filter(h => h.code === 45 || h.code === 48);

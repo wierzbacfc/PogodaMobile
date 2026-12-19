@@ -1,16 +1,26 @@
 import React, { useMemo, useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  LayoutChangeEvent,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Weather3DIcon } from '../icons/Weather3DIcon';
 import type { HourlyData } from '../lib/types';
 import {
-  formatHourShort,
-  formatMm,
   formatPrecipitationProbability,
   formatTemp,
   formatTime,
   getDateKeyFromHour,
   getDayLabel,
+  getSvgSpline,
 } from '../lib/utils';
+import { Icon } from './Icon';
 import { UniversalSvg } from './UniversalSvg';
 
 interface HourlyStripProps {
@@ -25,8 +35,8 @@ type StripItem =
       type: 'hour';
       key: string;
       idx: number;
-      timeIso: string;
       label: string;
+      missingAmount: boolean;
       temp: number | null;
       code: number;
       isDay: boolean;
@@ -34,8 +44,194 @@ type StripItem =
       isNow: boolean;
     };
 
+const CELL_HEIGHT = 102;
+
+function PrecipChart({
+  cols,
+  maxRain,
+  showByDefault,
+  onCollapse,
+  partial,
+  hasMissingProb,
+  hasMissingAmount,
+}: {
+  cols: { time: string; prob: number | null; amount: number | null; code: number | undefined }[];
+  maxRain: number;
+  showByDefault: boolean;
+  onCollapse: () => void;
+  partial: boolean;
+  hasMissingProb: boolean;
+  hasMissingAmount: boolean;
+}) {
+  const [layerW, setLayerW] = useState(0);
+  const VIEW_W = 360;
+  const VIEW_H = 76;
+  const AREA_H = 80;
+  const sx = layerW > 0 ? layerW / VIEW_W : 1;
+  const sy = AREA_H / VIEW_H;
+
+  const svg = useMemo(() => {
+    if (!cols.length || layerW <= 0) return '';
+    const segments: { x: number; y: number; prob: number }[][] = [[]];
+    cols.forEach((col, idx) => {
+      const segment = segments[segments.length - 1];
+      if (col.prob === null) {
+        if (segment.length) segments.push([]);
+        return;
+      }
+      const x = (idx * 29 + 17) * sx;
+      const y = (64 - (col.prob / 100) * 52) * sy;
+      segment.push({ x, y, prob: col.prob });
+    });
+
+    const grid = `
+      <line x1="${8 * sx}" y1="${12 * sy}" x2="${352 * sx}" y2="${12 * sy}" stroke="rgba(255,255,255,0.16)" stroke-dasharray="${3 * sx} ${3 * sy}" />
+      <line x1="${8 * sx}" y1="${38 * sy}" x2="${352 * sx}" y2="${38 * sy}" stroke="rgba(255,255,255,0.14)" stroke-dasharray="${3 * sx} ${3 * sy}" />
+      <line x1="${8 * sx}" y1="${64 * sy}" x2="${352 * sx}" y2="${64 * sy}" stroke="rgba(255,255,255,0.08)" />
+    `;
+
+    const curves = segments
+      .map(points => {
+        if (!points.length) return '';
+        if (points.length === 1) {
+          return `<circle cx="${points[0].x.toFixed(1)}" cy="${points[0].y.toFixed(1)}" r="2" fill="#22d3ee" />`;
+        }
+        const d = getSvgSpline(points);
+        const first = points[0];
+        const last = points[points.length - 1];
+        const area = showByDefault
+          ? `<path d="${d} L ${last.x.toFixed(1)} ${(64 * sy).toFixed(1)} L ${first.x.toFixed(1)} ${(64 * sy).toFixed(1)} Z" fill="url(#probGrad)" />`
+          : '';
+        return `${area}<path d="${d}" fill="none" stroke="#22d3ee" stroke-width="${showByDefault ? 2 : 1.2}" stroke-linecap="round" stroke-linejoin="round" opacity="${showByDefault ? 1 : 0.4}" />`;
+      })
+      .join('');
+
+    const nodes = segments
+      .flat()
+      .filter(p => p.prob >= 20)
+      .map(p => {
+        const label =
+          p.prob >= 35
+            ? `<text x="${p.x.toFixed(1)}" y="${Math.max(9 * sy, p.y - 4 * sy).toFixed(1)}" fill="#a5f3fc" font-size="8.5" font-weight="bold" text-anchor="middle" font-family="sans-serif">${formatPrecipitationProbability(p.prob)}</text>`
+            : '';
+        return `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="2" fill="#22d3ee" stroke="#09090b" stroke-width="1" />${label}`;
+      })
+      .join('');
+
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${layerW} ${AREA_H}" width="${layerW}" height="${AREA_H}">
+      <defs>
+        <linearGradient id="probGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#22d3ee" stop-opacity="0.3" />
+          <stop offset="85%" stop-color="#22d3ee" stop-opacity="0.04" />
+          <stop offset="100%" stop-color="#22d3ee" stop-opacity="0" />
+        </linearGradient>
+      </defs>
+      ${grid}${curves}${nodes}
+    </svg>`;
+  }, [cols, layerW, showByDefault, sx, sy]);
+
+  const maxRainCap = Math.max(1.5, Math.ceil((maxRain || 0) * 1.25 * 10) / 10);
+
+  return (
+    <View style={styles.chartCard}>
+      {partial && showByDefault ? (
+        <Text style={styles.partialNote}>Dane o opadach na {cols.length} h</Text>
+      ) : null}
+
+      <View style={styles.visualizer}>
+        <View style={styles.pctLabels} pointerEvents="none">
+          <Text style={[styles.pctLabel, { top: AREA_H * 0.158 - 6 }]}>100%</Text>
+          <Text style={[styles.pctLabel, { top: AREA_H * 0.5 - 6 }]}>50%</Text>
+        </View>
+
+        <View
+          style={styles.svgArea}
+          onLayout={(e: LayoutChangeEvent) => setLayerW(Math.round(e.nativeEvent.layout.width))}
+        >
+          {svg ? <UniversalSvg xml={svg} width={layerW} height={AREA_H} /> : null}
+        </View>
+
+        {/* Bars overlay */}
+        <View style={styles.barsLayer} pointerEvents="none">
+          {cols.map((col, idx) => {
+            const amount = col.amount ?? 0;
+            const hasAmount = amount > 0;
+            const barHeight = hasAmount ? Math.max(8, Math.min(38, Math.round((amount / maxRainCap) * 36))) : 3;
+            const mmLabel =
+              col.amount === null
+                ? '—'
+                : hasAmount
+                  ? amount < 0.1
+                    ? '<0,1'
+                    : amount.toFixed(1)
+                  : (col.prob ?? 0) >= 20
+                    ? '0'
+                    : '·';
+            const labelColor = hasAmount ? '#67e8f9' : (col.prob ?? 0) >= 20 ? '#67e8f9' : '#a1a1aa';
+            return (
+              <View key={idx} style={styles.barCol}>
+                <Text style={[styles.mmLabel, { color: labelColor }]}>{mmLabel}</Text>
+                {hasAmount ? (
+                  <LinearGradient
+                    colors={['rgba(29,78,216,0.82)', 'rgba(59,130,246,0.62)']}
+                    start={{ x: 0.5, y: 1 }}
+                    end={{ x: 0.5, y: 0 }}
+                    style={[styles.barWet, { height: barHeight }]}
+                  />
+                ) : (
+                  <View style={[styles.barDry, { height: col.amount === null ? 0 : barHeight }]} />
+                )}
+              </View>
+            );
+          })}
+        </View>
+      </View>
+
+      {/* Hour labels row */}
+      <View style={styles.hourLabelsRow}>
+        {cols.map((col, idx) => {
+          const highlight = (col.prob ?? 0) >= 30 || (col.amount ?? 0) > 0;
+          return (
+            <Text key={idx} style={[styles.hourLabel, highlight && styles.hourLabelHi]}>
+              {col.time.split(':')[0]}
+            </Text>
+          );
+        })}
+      </View>
+
+      {/* Legend row */}
+      <View style={styles.legendRow}>
+        <View style={styles.legendLeft}>
+          <View style={styles.legendBarSwatch} />
+          <Text style={styles.legendLabel}>Ilość opadów (mm/h)</Text>
+        </View>
+        <View style={styles.legendRight}>
+          <View style={styles.legendLineSwatch} />
+          <Text style={styles.legendLabel}>Szansa opadów (%)</Text>
+          {!showByDefault ? (
+            <Pressable onPress={onCollapse} style={styles.collapseBtn} accessibilityLabel="Zwiń wykres opadów">
+              <Text style={styles.collapseText}>Zwiń</Text>
+              <Icon name="chevron-up" size={11} color="#d4d4d8" strokeWidth={2.4} />
+            </Pressable>
+          ) : null}
+        </View>
+      </View>
+
+      {hasMissingProb ? (
+        <Text style={styles.chartNote}>Przerwa na linii oznacza brak danych o szansie opadów.</Text>
+      ) : null}
+      {hasMissingAmount ? (
+        <Text style={styles.chartNote}>Kreska oznacza brak danych o ilości opadów.</Text>
+      ) : null}
+    </View>
+  );
+}
+
 export function HourlyStrip({ hourly, currentIdx, onOpenLandscape }: HourlyStripProps) {
   const [showPrecipChart, setShowPrecipChart] = useState(false);
+  const [viewportW, setViewportW] = useState(0);
+  const [contentW, setContentW] = useState(0);
+  const [scrollX, setScrollX] = useState(0);
 
   const items = useMemo<StripItem[]>(() => {
     const todayKey = getDateKeyFromHour(hourly.time[currentIdx]);
@@ -50,148 +246,196 @@ export function HourlyStrip({ hourly, currentIdx, onOpenLandscape }: HourlyStrip
         list.push({
           type: 'separator',
           key: `sep-${i}`,
-          text: getDayLabel(dayKey, todayKey).toUpperCase(),
+          text: getDayLabel(dayKey, todayKey).toLocaleUpperCase('pl-PL'),
         });
         prevDay = dayKey;
       }
       list.push({
         type: 'hour',
-        key: iso,
+        key: `hr-${i}`,
         idx: i,
-        timeIso: iso,
         label: i === currentIdx ? 'Teraz' : formatTime(iso),
+        missingAmount: hourly.precipitation?.[i] == null,
         temp: hourly.temperature_2m[i] ?? null,
         code: hourly.weathercode[i] ?? 0,
         isDay: hourly.is_day[i] === 1,
-        precipProb: hourly.precipitation_probability[i] ?? null,
+        precipProb: hourly.precipitation_probability?.[i] ?? null,
         isNow: i === currentIdx,
       });
     }
     return list;
   }, [hourly, currentIdx]);
 
-  // 12-hour hybrid precipitation chart (exact PWA behavior)
-  const precip12 = useMemo(() => {
-    const end = Math.min(currentIdx + 12, hourly.time.length);
-    const cols: { hour: string; prob: number | null; mm: number; code: number }[] = [];
+  const next12 = useMemo(() => {
+    const sliceEnd = Math.min(currentIdx + 12, hourly.time.length);
+    const data: { time: string; prob: number | null; amount: number | null; code: number | undefined }[] = [];
     let showByDefault = false;
-    let maxMm = 0;
+    let maxRain = 0;
 
-    for (let i = currentIdx; i < end; i++) {
-      const prob = hourly.precipitation_probability[i] ?? null;
-      const mm = hourly.precipitation[i] ?? 0;
-      const code = hourly.weathercode[i] ?? 0;
-      if ((prob ?? 0) >= 15 || mm >= 0.1) showByDefault = true;
-      if (mm > maxMm) maxMm = mm;
-      cols.push({ hour: formatHourShort(hourly.time[i]), prob, mm, code });
+    for (let i = currentIdx; i < sliceEnd; i++) {
+      const prob = hourly.precipitation_probability?.[i] ?? null;
+      const amount = hourly.precipitation?.[i] ?? null;
+      if ((prob ?? 0) >= 15 || (amount ?? 0) >= 0.1) showByDefault = true;
+      maxRain = Math.max(maxRain, amount ?? 0);
+      data.push({ time: formatTime(hourly.time[i]), prob, amount, code: hourly.weathercode?.[i] });
     }
 
-    const first = cols.find(c => c.code >= 51 || c.mm > 0) ?? cols.find(c => (c.prob ?? 0) >= 15);
+    const hasMissingProb = data.some(col => col.prob === null);
+    const hasMissingAmount = data.some(col => col.amount === null);
+    const firstPrecip =
+      data.find(col => (col.code ?? 0) >= 51 || (col.amount ?? 0) > 0) ?? data.find(col => (col.prob ?? 0) > 0);
+    const partial = data.length < 12;
     let summary = 'Brak opadów przez najbliższe 12 h';
-    if (first) {
+    if (firstPrecip) {
+      const code = firstPrecip.code ?? 0;
       const phenomenon =
-        first.code >= 95
+        code >= 95
           ? 'Możliwa burza'
-          : [71, 73, 75, 77, 85, 86].includes(first.code)
+          : [71, 73, 75, 77, 85, 86].includes(code)
             ? 'Możliwy śnieg'
-            : [51, 53, 55].includes(first.code)
-              ? 'Możliwa mżawka'
-              : 'Możliwe opady';
-      const timing = first === cols[0] ? 'teraz' : `od ${first.hour}:00`;
-      summary = `${phenomenon} ${timing}`;
+            : [56, 57, 66, 67].includes(code)
+              ? 'Możliwe marznące opady'
+              : [51, 53, 55].includes(code)
+                ? 'Możliwa mżawka'
+                : 'Możliwe opady';
+      const timing = firstPrecip === data[0] ? 'teraz' : `od ${firstPrecip.time}`;
+      summary = `${phenomenon} ${timing}${partial ? ` · dane na ${data.length} h` : ''}`;
+    } else if (!data.length) {
+      summary = 'Brak danych o opadach';
+    } else if (hasMissingProb || hasMissingAmount || data.some(col => col.code == null)) {
+      summary = `Niepełne dane o opadach${partial ? ` · dane na ${data.length} h` : ''}`;
+    } else if (partial) {
+      summary = `Brak opadów w prognozie na ${data.length} h`;
     }
 
-    return { cols, maxMm: Math.max(1, maxMm), showByDefault, summary };
+    return { data, maxRain, showByDefault, hasMissingProb, hasMissingAmount, partial, summary };
   }, [hourly, currentIdx]);
 
-  const precipSvg = useMemo(() => {
-    const cols = precip12.cols;
-    if (!cols.length) return '';
-    const w = 312;
-    const h = 76;
-    const step = w / cols.length;
-    const bars = cols
-      .map((c, idx) => {
-        const cx = idx * step + step / 2;
-        const pH = c.prob != null ? (c.prob / 100) * 38 : 0;
-        const mmH = c.mm > 0 ? Math.max(4, (c.mm / precip12.maxMm) * 38) : 0;
-        return `
-          ${pH > 2 ? `<rect x="${(cx - 7).toFixed(1)}" y="${(54 - pH).toFixed(1)}" width="14" height="${pH.toFixed(1)}" rx="3" fill="rgba(56,189,248,0.22)" />` : ''}
-          ${mmH > 0 ? `<rect x="${(cx - 5).toFixed(1)}" y="${(54 - mmH).toFixed(1)}" width="10" height="${mmH.toFixed(1)}" rx="2.5" fill="#38bdf8" />` : ''}
-          ${c.mm >= 0.1 ? `<text x="${cx.toFixed(1)}" y="${(51 - Math.max(pH, mmH)).toFixed(1)}" text-anchor="middle" fill="#bae6fd" font-family="sans-serif" font-size="7.5" font-weight="700">${formatMm(c.mm)}</text>` : c.prob != null && c.prob >= 15 ? `<text x="${cx.toFixed(1)}" y="${(51 - pH).toFixed(1)}" text-anchor="middle" fill="#7dd3fc" font-family="sans-serif" font-size="7.5" font-weight="700">${Math.round(c.prob)}%</text>` : ''}
-          <text x="${cx.toFixed(1)}" y="69" text-anchor="middle" fill="#a1a1aa" font-family="sans-serif" font-size="8">${c.hour}</text>
-        `;
-      })
-      .join('');
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}">
-      <line x1="0" y1="54" x2="${w}" y2="54" stroke="rgba(255,255,255,0.12)" stroke-width="1" />
-      ${bars}
-    </svg>`;
-  }, [precip12]);
+  const cardW = viewportW > 0 ? Math.max(40, Math.min(64, (viewportW - 36) / 6.5)) : 48;
 
-  const precipExpanded = precip12.showByDefault || showPrecipChart;
+  const indicatorWidth = contentW > viewportW && contentW > 0 ? (viewportW / contentW) * viewportW : 0;
+  const maxScroll = Math.max(1, contentW - viewportW);
+  const thumbX = Math.min(viewportW - indicatorWidth, Math.max(0, (scrollX / maxScroll) * (viewportW - indicatorWidth)));
+
+  const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    setScrollX(e.nativeEvent.contentOffset.x);
+  };
 
   return (
     <View style={styles.card}>
-      {/* Header matching PWA */}
+      {/* Header */}
       <View style={styles.header}>
-        <Text style={styles.title}>PROGNOZA GODZINOWA</Text>
+        <View style={styles.headerTitleRow}>
+          <Icon name="clock" size={14} color="#60a5fa" strokeWidth={2.2} />
+          <Text style={styles.title}>PROGNOZA GODZINOWA</Text>
+        </View>
         <View style={styles.headerRight}>
           <Text style={styles.hoursTag}>36 h</Text>
           <Pressable onPress={() => onOpenLandscape()} style={styles.chartBtn}>
-            <Text style={styles.chartBtnText}>⤢ Wykres</Text>
+            <Icon name="maximize-2" size={10} color="#60a5fa" strokeWidth={2.4} />
+            <Text style={styles.chartBtnText}>Wykres</Text>
           </Pressable>
         </View>
       </View>
 
-      <FlatList
-        data={items}
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        keyExtractor={item => item.key}
-        contentContainerStyle={styles.listContent}
-        renderItem={({ item }) => {
-          if (item.type === 'separator') {
-            return (
-              <View style={styles.sepCol}>
-                <Text style={styles.sepText}>{item.text}</Text>
-              </View>
-            );
-          }
-
-          return (
-            <Pressable
-              onPress={() => onOpenLandscape(item.timeIso)}
-              style={[styles.cell, item.isNow && styles.cellNow]}
-            >
-              <Text style={[styles.hour, item.isNow && styles.hourNow]}>{item.label}</Text>
-              <Weather3DIcon code={item.code} isDay={item.isDay} size={24} />
-              <Text style={styles.temp}>{formatTemp(item.temp)}</Text>
-              {(item.precipProb ?? 0) >= 15 ? (
-                <Text style={styles.rain}>💧{formatPrecipitationProbability(item.precipProb)}</Text>
-              ) : (
-                <Text style={styles.rainDry}>·</Text>
-              )}
-            </Pressable>
-          );
-        }}
-      />
-
-      {/* Hybrid 12h Precipitation Section */}
-      <View style={styles.precipDivider}>
-        <Pressable
-          onPress={() => setShowPrecipChart(prev => !prev)}
-          style={styles.precipSummaryBtn}
+      {/* Horizontal hour cards */}
+      <View onLayout={(e: LayoutChangeEvent) => setViewportW(Math.round(e.nativeEvent.layout.width))}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          onScroll={onScroll}
+          scrollEventThrottle={32}
+          onContentSizeChange={w => setContentW(w)}
+          contentContainerStyle={styles.listContent}
         >
-          <Text style={styles.precipSummaryText}>💧 {precip12.summary}</Text>
-          <Text style={styles.precipToggle}>{precipExpanded ? 'Zwiń ▲' : '12 h ▼'}</Text>
-        </Pressable>
+          {items.map((item, index) => {
+            if (item.type === 'separator') {
+              return (
+                <View key={item.key} style={styles.sepCol}>
+                  <View style={styles.sepLine} />
+                  <View style={styles.sepTextWrap}>
+                    <Text style={styles.sepText} numberOfLines={1}>
+                      {item.text}
+                    </Text>
+                  </View>
+                </View>
+              );
+            }
+            const showProb = !item.missingAmount && item.precipProb !== null && item.precipProb >= 15;
+            return (
+              <Pressable
+                key={item.key}
+                onPress={() => onOpenLandscape(hourly.time[item.idx])}
+                style={[
+                  styles.cell,
+                  { width: cardW, marginRight: index === items.length - 1 ? 0 : 6 },
+                  item.isNow && styles.cellNow,
+                ]}
+                accessibilityLabel={`Szczegóły pogody o ${formatTime(hourly.time[item.idx])}`}
+              >
+                <Text style={[styles.hour, item.isNow && styles.hourNow]}>{item.label}</Text>
+                <View style={styles.iconWrap}>
+                  <Weather3DIcon code={item.code} isDay={item.isDay} size={22} />
+                </View>
+                <Text style={styles.temp}>{formatTemp(item.temp)}</Text>
+                {item.missingAmount ? (
+                  <Text style={styles.badgeMuted}>— mm</Text>
+                ) : item.precipProb === null ? (
+                  <Text style={styles.badgeMuted}>—</Text>
+                ) : showProb ? (
+                  <View style={styles.probRow}>
+                    <Icon name="droplets" size={8} color="#67e8f9" strokeWidth={2.4} />
+                    <Text style={styles.probText}>{formatPrecipitationProbability(item.precipProb)}</Text>
+                  </View>
+                ) : (
+                  <Text style={styles.badgeDot}>·</Text>
+                )}
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      </View>
 
-        {precipExpanded && precipSvg ? (
-          <View style={styles.precipChartWrap}>
-            <UniversalSvg xml={precipSvg} width="100%" height={78} />
-          </View>
-        ) : null}
+      {/* Scroll indicator */}
+      {indicatorWidth > 0 ? (
+        <View style={styles.indicatorTrack}>
+          <View style={[styles.indicatorThumb, { width: indicatorWidth, transform: [{ translateX: thumbX }] }]} />
+        </View>
+      ) : null}
+
+      {/* Hybrid precipitation section */}
+      <View style={styles.precipSection}>
+        {!next12.showByDefault && !showPrecipChart ? (
+          <Pressable
+            onPress={() => setShowPrecipChart(true)}
+            disabled={!next12.data.length}
+            style={styles.precipCollapsedBtn}
+            accessibilityState={{ expanded: false }}
+          >
+            <View style={styles.precipCollapsedLeft}>
+              <Icon name="droplets" size={13} color="#a1a1aa" strokeWidth={2.2} />
+              <Text style={styles.precipSummary} numberOfLines={2}>
+                {next12.summary}
+              </Text>
+            </View>
+            {next12.data.length > 0 ? (
+              <View style={styles.precipShowRow}>
+                <Text style={styles.precipShowText}>Wykres</Text>
+                <Icon name="chevron-down" size={12} color="#a1a1aa" strokeWidth={2.4} />
+              </View>
+            ) : null}
+          </Pressable>
+        ) : (
+          <PrecipChart
+            cols={next12.data}
+            maxRain={next12.maxRain}
+            showByDefault={next12.showByDefault}
+            onCollapse={() => setShowPrecipChart(false)}
+            partial={next12.partial}
+            hasMissingProb={next12.hasMissingProb}
+            hasMissingAmount={next12.hasMissingAmount}
+          />
+        )}
       </View>
     </View>
   );
@@ -199,137 +443,372 @@ export function HourlyStrip({ hourly, currentIdx, onOpenLandscape }: HourlyStrip
 
 const styles = StyleSheet.create({
   card: {
-    marginTop: 12,
     borderRadius: 24,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.15)',
-    backgroundColor: 'rgba(11,13,20,0.78)',
-    paddingVertical: 13,
-    paddingHorizontal: 12,
+    backgroundColor: 'rgba(9,9,11,0.75)',
+    paddingVertical: 14,
+    paddingHorizontal: 10,
     gap: 10,
+    shadowColor: '#000000',
+    shadowOpacity: 0.35,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 10 },
+    elevation: 6,
   },
   header: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 2,
+    columnGap: 8,
+    rowGap: 4,
+    paddingHorizontal: 4,
+  },
+  headerTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 0,
   },
   title: {
     fontSize: 11,
+    lineHeight: 14,
     fontWeight: '700',
-    letterSpacing: 0.6,
+    letterSpacing: 0.3,
     color: '#e4e4e7',
   },
   headerRight: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    flexShrink: 0,
   },
   hoursTag: {
     fontSize: 11,
-    color: '#a1a1aa',
-    fontWeight: '600',
+    color: '#d4d4d8',
+    fontWeight: '500',
   },
   chartBtn: {
-    paddingHorizontal: 9,
-    paddingVertical: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
     borderRadius: 999,
-    backgroundColor: 'rgba(59,130,246,0.18)',
+    backgroundColor: 'rgba(59,130,246,0.15)',
     borderWidth: 1,
-    borderColor: 'rgba(96,165,250,0.36)',
+    borderColor: 'rgba(96,165,250,0.3)',
   },
   chartBtnText: {
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#bfdbfe',
   },
   listContent: {
-    gap: 6,
     paddingVertical: 2,
+    paddingHorizontal: 2,
+    alignItems: 'stretch',
   },
   sepCol: {
+    height: CELL_HEIGHT,
+    width: 22,
+    marginRight: 6,
+    alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 6,
-    borderLeftWidth: 1,
-    borderLeftColor: 'rgba(255,255,255,0.18)',
-    marginHorizontal: 2,
+    position: 'relative',
+  },
+  sepLine: {
+    position: 'absolute',
+    left: 1,
+    top: 10,
+    bottom: 10,
+    width: 1,
+    backgroundColor: 'rgba(255,255,255,0.15)',
+  },
+  sepTextWrap: {
+    width: 20,
+    height: CELL_HEIGHT,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   sepText: {
-    fontSize: 9.5,
-    fontWeight: '800',
-    color: '#fde047',
+    width: 86,
+    textAlign: 'center',
+    fontSize: 10,
+    lineHeight: 12,
+    fontWeight: '700',
     letterSpacing: 0.5,
+    color: '#d4d4d8',
+    transform: [{ rotate: '90deg' }],
   },
   cell: {
-    width: 52,
+    height: CELL_HEIGHT,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.07)',
+    borderColor: 'rgba(255,255,255,0.06)',
     backgroundColor: 'rgba(255,255,255,0.04)',
     paddingVertical: 8,
-    paddingHorizontal: 3,
+    paddingHorizontal: 2,
     alignItems: 'center',
-    gap: 5,
+    gap: 4,
   },
   cellNow: {
-    backgroundColor: 'rgba(59,130,246,0.26)',
+    backgroundColor: 'rgba(59,130,246,0.25)',
     borderColor: 'rgba(96,165,250,0.5)',
   },
   hour: {
     fontSize: 11,
+    lineHeight: 13,
     fontWeight: '600',
-    color: '#d4d4d8',
+    color: '#e4e4e7',
     fontVariant: ['tabular-nums'],
   },
   hourNow: {
     color: '#bfdbfe',
-    fontWeight: '800',
+  },
+  iconWrap: {
+    marginVertical: 2,
   },
   temp: {
-    fontSize: 12.5,
-    fontWeight: '800',
+    fontSize: 12,
+    lineHeight: 14,
+    fontWeight: '700',
     color: '#ffffff',
     fontVariant: ['tabular-nums'],
+    letterSpacing: -0.2,
   },
-  rain: {
-    fontSize: 9.5,
+  probRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    height: 13,
+  },
+  probText: {
+    fontSize: 10,
+    lineHeight: 12,
     fontWeight: '700',
     color: '#67e8f9',
     fontVariant: ['tabular-nums'],
   },
-  rainDry: {
-    fontSize: 11,
-    color: '#71717a',
+  badgeMuted: {
+    fontSize: 10,
     lineHeight: 13,
+    color: '#d4d4d8',
+    fontVariant: ['tabular-nums'],
   },
-  precipDivider: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: 'rgba(255,255,255,0.1)',
+  badgeDot: {
+    fontSize: 10,
+    lineHeight: 13,
+    color: '#a1a1aa',
+    fontVariant: ['tabular-nums'],
+  },
+  indicatorTrack: {
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    overflow: 'hidden',
+    marginHorizontal: 2,
+  },
+  indicatorThumb: {
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: 'rgba(147,197,253,0.7)',
+  },
+  precipSection: {
     paddingTop: 8,
-    gap: 6,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.05)',
   },
-  precipSummaryBtn: {
+  precipCollapsedBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 14,
-    backgroundColor: 'rgba(0,0,0,0.22)',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 16,
+    backgroundColor: 'rgba(0,0,0,0.15)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.09)',
+    borderColor: 'rgba(255,255,255,0.1)',
   },
-  precipSummaryText: {
+  precipCollapsedLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+    minWidth: 0,
+  },
+  precipSummary: {
     fontSize: 11,
-    fontWeight: '600',
+    lineHeight: 15,
+    fontWeight: '500',
     color: '#e4e4e7',
+    flexShrink: 1,
   },
-  precipToggle: {
+  precipShowRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    flexShrink: 0,
+  },
+  precipShowText: {
     fontSize: 10,
-    fontWeight: '700',
-    color: '#93c5fd',
+    fontWeight: '600',
+    color: '#a1a1aa',
   },
-  precipChartWrap: {
-    paddingTop: 2,
+  chartCard: {
+    borderRadius: 16,
+    backgroundColor: 'rgba(0,0,0,0.15)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    padding: 8,
+    gap: 6,
+    overflow: 'hidden',
+  },
+  partialNote: {
+    fontSize: 11,
+    color: '#d4d4d8',
+  },
+  visualizer: {
+    height: 80,
+    width: '100%',
+    position: 'relative',
+  },
+  pctLabels: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    bottom: 0,
+    width: 30,
+  },
+  pctLabel: {
+    position: 'absolute',
+    right: 0,
+    fontSize: 10,
+    lineHeight: 12,
+    color: '#e4e4e7',
+    fontVariant: ['tabular-nums'],
+  },
+  svgArea: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    right: 32,
+  },
+  barsLayer: {
+    position: 'absolute',
+    left: 0,
+    right: 32,
+    top: 0,
+    bottom: 0,
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    paddingHorizontal: 4,
+    paddingBottom: 12,
+  },
+  barCol: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+  },
+  mmLabel: {
+    fontSize: 9,
+    lineHeight: 11,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+    marginBottom: 2,
+  },
+  barWet: {
+    width: 14,
+    borderTopLeftRadius: 6,
+    borderTopRightRadius: 6,
+    borderTopWidth: 1,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderColor: 'rgba(96,165,250,0.4)',
+  },
+  barDry: {
+    width: 14,
+    borderRadius: 7,
+    backgroundColor: 'rgba(255,255,255,0.04)',
+  },
+  hourLabelsRow: {
+    flexDirection: 'row',
+    paddingLeft: 4,
+    paddingRight: 36,
+  },
+  hourLabel: {
+    flex: 1,
+    textAlign: 'center',
+    fontSize: 10,
+    lineHeight: 12,
+    color: '#d4d4d8',
+    fontVariant: ['tabular-nums'],
+  },
+  hourLabelHi: {
+    color: '#ffffff',
+    fontWeight: '600',
+  },
+  legendRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    rowGap: 4,
+    columnGap: 8,
+    paddingHorizontal: 4,
+    paddingTop: 6,
+    marginTop: 2,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.1)',
+  },
+  legendLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  legendRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  legendBarSwatch: {
+    width: 10,
+    height: 8,
+    borderRadius: 2,
+    backgroundColor: 'rgba(59,130,246,0.6)',
+    borderWidth: 1,
+    borderColor: 'rgba(96,165,250,0.4)',
+  },
+  legendLineSwatch: {
+    width: 14,
+    height: 2,
+    borderRadius: 1,
+    backgroundColor: '#22d3ee',
+  },
+  legendLabel: {
+    fontSize: 11,
+    color: '#e4e4e7',
+    fontWeight: '500',
+  },
+  collapseBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+    backgroundColor: 'rgba(255,255,255,0.05)',
+  },
+  collapseText: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: '#d4d4d8',
+  },
+  chartNote: {
+    fontSize: 11,
+    color: '#d4d4d8',
   },
 });

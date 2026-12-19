@@ -40,7 +40,7 @@ export function buildWidgetSnapshot(
   const summary = getSummaryForecast(weather.hourly, currentIdx, weather.airQuality);
   const windKmh = summary.hours[0]?.speed ?? null;
   const windDir = validMetric(weather.hourly.winddirection_10m[currentIdx]);
-  const windDirCode = windDir !== null ? getWindDirectionDetails(windDir).short : '';
+  const windDirCode = windDir !== null ? getWindDirectionDetails(windDir).code : '';
 
   const aqi = summary.currentAir.value;
   const aqiInfo = getAqiStatus(aqi);

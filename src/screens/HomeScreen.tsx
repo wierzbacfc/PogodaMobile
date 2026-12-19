@@ -1,108 +1,192 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
+  AppState,
+  LayoutChangeEvent,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
   Platform,
-  Pressable,
-  RefreshControl,
   ScrollView,
   StyleSheet,
-  Text,
   View,
 } from 'react-native';
 import * as Location from 'expo-location';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BottomToolbar } from '../components/BottomToolbar';
-import { CityModal } from '../components/CityModal';
-import { DailyForecastList } from '../components/DailyForecastList';
-import { DetailsGrid } from '../components/DetailsGrid';
-import { HeroCard } from '../components/HeroCard';
-import { HourlyStrip } from '../components/HourlyStrip';
+import { CityModal, type CityStatus } from '../components/CityModal';
+import { CitySlide } from '../components/CitySlide';
+import { SettingsModal } from '../components/SettingsModal';
+import { Toast, useToast } from '../components/Toast';
 import { WeatherBackground } from '../components/WeatherBackground';
 import { WidgetPreviewModal } from '../components/WidgetPreviewModal';
 import { fetchFullWeather, reverseGeocode } from '../lib/api';
 import { DEFAULT_COMMUTE_HOURS, type CommuteHours } from '../lib/cycling';
 import {
   DEFAULT_LOCATION,
+  cityKey,
+  clearWeatherCache,
+  countCachedWeather,
   loadCachedWeather,
   loadCommuteHours,
+  loadLastActiveCity,
   loadLastGpsLocation,
   loadSavedCities,
   makeLocationKey,
   saveCachedWeather,
   saveCommuteHours,
+  saveLastActiveCity,
   saveLastGpsLocation,
   saveSavedCities,
   saveWidgetSnapshot,
 } from '../lib/storage';
 import type { SavedLocation, WeatherResult } from '../lib/types';
-import { getCurrentHourIndex, getDailyIndexForDate, getDateKeyFromHour } from '../lib/utils';
+import { getCurrentHourIndex, gpsDistance } from '../lib/utils';
 import { buildWidgetSnapshot } from '../lib/widget-data';
 import { syncAndroidWidgets } from '../widgets/widget-task-handler';
 import { LandscapeChartScreen } from './LandscapeChartScreen';
+
+const CACHE_TTL = 600_000; // 10 minutes, same as the PWA
+const FOREGROUND_REFRESH_AFTER = 300_000; // 5 minutes
+
+type Outcome = 'updated' | 'cached' | 'failed';
+type CityState = CityStatus & { weather?: WeatherResult };
 
 export function HomeScreen() {
   const [gpsLocation, setGpsLocation] = useState<SavedLocation>(DEFAULT_LOCATION);
   const [savedCities, setSavedCities] = useState<SavedLocation[]>([]);
   const [activeIndex, setActiveIndex] = useState(0);
   const [commuteHours, setCommuteHours] = useState<CommuteHours>(DEFAULT_COMMUTE_HOURS);
+  const [ready, setReady] = useState(false);
 
-  const [weather, setWeather] = useState<WeatherResult | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
+  const [states, setStates] = useState<Record<string, CityState>>({});
   const [gpsBusy, setGpsBusy] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [pullRefreshing, setPullRefreshing] = useState(false);
+  const [cachedCount, setCachedCount] = useState(0);
 
   const [cityModalOpen, setCityModalOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [widgetModalOpen, setWidgetModalOpen] = useState(false);
   const [landscapeHour, setLandscapeHour] = useState<string | null | undefined>(undefined);
+  const { toasts, showToast, dismissToast } = useToast();
 
   const allCities = useMemo(() => [gpsLocation, ...savedCities], [gpsLocation, savedCities]);
-  const activeLocation = allCities[activeIndex] ?? gpsLocation;
+  const safeIndex = Math.max(0, Math.min(allCities.length - 1, activeIndex));
+  const activeLocation = allCities[safeIndex] ?? gpsLocation;
+  const activeKey = cityKey(activeLocation);
 
-  const loadWeatherForLocation = useCallback(
-    async (loc: SavedLocation, isGpsUpdate: boolean) => {
-      const key = makeLocationKey(loc.latitude, loc.longitude);
-      setErrorMsg(null);
+  const activeIndexRef = useRef(safeIndex);
+  useEffect(() => {
+    activeIndexRef.current = safeIndex;
+  }, [safeIndex]);
+  const lastRefreshRef = useRef(0);
+  const inflight = useRef(new Map<string, Promise<Outcome>>());
 
-      const cached = await loadCachedWeather(key);
-      if (cached) {
-        setWeather(prev => prev ?? cached);
-      }
+  // ---------- Weather state per city ----------
+  const patchCity = useCallback((key: string, patch: Partial<CityState>) => {
+    setStates(prev => {
+      const base: CityState = prev[key] ?? { loading: false, failed: false };
+      return { ...prev, [key]: { ...base, ...patch } };
+    });
+  }, []);
 
-      try {
-        const fresh = await fetchFullWeather(loc.latitude, loc.longitude);
-        setWeather(fresh);
-        await saveCachedWeather(key, fresh);
+  const fetchForCity = useCallback(
+    (loc: SavedLocation, force = false): Promise<Outcome> => {
+      const key = cityKey(loc);
+      const coordKey = makeLocationKey(loc.latitude, loc.longitude);
+      const requestKey = `${key}|${coordKey}`;
+      const running = inflight.current.get(requestKey);
+      if (running) return running;
 
-        // Widgets strictly follow the last GPS location from the app
-        if (isGpsUpdate || loc.source === 'gps' || loc.source === 'default') {
-          const snap = buildWidgetSnapshot(loc, fresh);
-          await saveWidgetSnapshot(snap);
-          await syncAndroidWidgets(snap);
+      const pushWidgets = async (weather: WeatherResult) => {
+        if (key !== 'gps') return; // widgets follow the last GPS location only
+        const snap = buildWidgetSnapshot(loc, weather);
+        await saveWidgetSnapshot(snap);
+        await syncAndroidWidgets(snap);
+      };
+
+      const job = (async (): Promise<Outcome> => {
+        const cached = await loadCachedWeather(coordKey);
+        const isFresh = !!cached && Date.now() - cached.meta.fetchedAt < CACHE_TTL;
+        if (cached) {
+          patchCity(key, { weather: cached, failed: false, loading: !(isFresh && !force) });
+        } else {
+          patchCity(key, { weather: undefined, loading: true, failed: false });
         }
-      } catch (err) {
-        if (!cached) {
-          setErrorMsg(err instanceof Error ? err.message : 'Nie udało się pobrać prognozy');
+        if (cached && isFresh && !force) {
+          await pushWidgets(cached);
+          return 'cached';
         }
-      } finally {
-        setLoading(false);
-        setRefreshing(false);
-      }
+        try {
+          const fresh = await fetchFullWeather(loc.latitude, loc.longitude);
+          patchCity(key, { weather: fresh, loading: false, failed: false });
+          await saveCachedWeather(coordKey, fresh);
+          await pushWidgets(fresh);
+          return 'updated';
+        } catch {
+          patchCity(key, { loading: false, failed: true });
+          return 'failed';
+        }
+      })().finally(() => {
+        inflight.current.delete(requestKey);
+      });
+
+      inflight.current.set(requestKey, job);
+      return job;
     },
-    [],
+    [patchCity],
   );
 
+  const refreshCities = useCallback(
+    async (cities: SavedLocation[], force: boolean) => {
+      lastRefreshRef.current = Date.now();
+      return Promise.all(cities.map(c => fetchForCity(c, force)));
+    },
+    [fetchForCity],
+  );
+
+  const refreshAllWithToast = useCallback(
+    async (cities: SavedLocation[]) => {
+      const outcomes = await refreshCities(cities, true);
+      const updated = outcomes.filter(o => o === 'updated').length;
+      if (outcomes.length && updated === outcomes.length) {
+        showToast('Odświeżono pogodę we wszystkich miastach', 'success');
+      } else if (updated > 0) {
+        showToast(`Odświeżono prognozę dla ${updated} z ${outcomes.length} miast`, 'info');
+      } else if (outcomes.some(o => o === 'failed')) {
+        showToast('Nie udało się odświeżyć pogody', 'error');
+      }
+    },
+    [refreshCities, showToast],
+  );
+
+  // ---------- GPS ----------
   const refreshGpsLocation = useCallback(async (): Promise<SavedLocation | null> => {
     setGpsBusy(true);
     try {
-      if (Platform.OS === 'web') return null;
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') return null;
-
-      const pos = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-      });
-      const { latitude, longitude } = pos.coords;
+      let latitude: number;
+      let longitude: number;
+      if (Platform.OS === 'web') {
+        const coords = await new Promise<{ latitude: number; longitude: number } | null>(resolve => {
+          const geo = typeof navigator !== 'undefined' ? navigator.geolocation : undefined;
+          if (!geo) {
+            resolve(null);
+            return;
+          }
+          geo.getCurrentPosition(
+            pos => resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
+            () => resolve(null),
+            { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 },
+          );
+        });
+        if (!coords) return null;
+        latitude = coords.latitude;
+        longitude = coords.longitude;
+      } else {
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        if (status !== 'granted') return null;
+        const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+        latitude = pos.coords.latitude;
+        longitude = pos.coords.longitude;
+      }
       const cityName = (await reverseGeocode(latitude, longitude)) || 'Moja lokalizacja';
       const nextGps: SavedLocation = {
         name: cityName,
@@ -112,74 +196,190 @@ export function HomeScreen() {
         updatedAt: Date.now(),
       };
       setGpsLocation(nextGps);
-      setActiveIndex(0);
       await saveLastGpsLocation(nextGps);
-      await loadWeatherForLocation(nextGps, true);
       return nextGps;
     } catch {
       return null;
     } finally {
       setGpsBusy(false);
     }
-  }, [loadWeatherForLocation]);
+  }, []);
 
+  const retryGps = useCallback(
+    async (message: string) => {
+      showToast(message, 'info');
+      const next = await refreshGpsLocation();
+      if (next) {
+        await fetchForCity(next, true);
+      } else {
+        showToast('Nie udało się ustalić pozycji GPS', 'error');
+      }
+    },
+    [fetchForCity, refreshGpsLocation, showToast],
+  );
+
+  // ---------- Startup ----------
+  const startedRef = useRef(false);
   useEffect(() => {
-    let mounted = true;
+    if (startedRef.current) return;
+    startedRef.current = true;
     (async () => {
-      const [storedGps, storedCities, storedCommute] = await Promise.all([
+      const [storedGps, storedCities, storedCommute, lastActive] = await Promise.all([
         loadLastGpsLocation(),
         loadSavedCities(),
         loadCommuteHours(),
+        loadLastActiveCity(),
       ]);
-      if (!mounted) return;
       setGpsLocation(storedGps);
       setSavedCities(storedCities);
       setCommuteHours(storedCommute);
-      await loadWeatherForLocation(storedGps, true);
-      if (Platform.OS !== 'web') {
-        refreshGpsLocation();
-      }
+      const list = [storedGps, ...storedCities];
+      const idx = lastActive ? list.findIndex(c => cityKey(c) === lastActive) : -1;
+      setActiveIndex(idx >= 0 ? idx : 0);
+      setReady(true);
+      refreshGpsLocation();
     })();
-    return () => {
-      mounted = false;
-    };
-  }, [loadWeatherForLocation, refreshGpsLocation]);
+  }, [refreshGpsLocation]);
 
-  const currentIdx = useMemo(
-    () => (weather ? getCurrentHourIndex(weather.hourly.time, weather.timezone) : 0),
-    [weather],
-  );
-  const todayDateKey = useMemo(
-    () => (weather ? getDateKeyFromHour(weather.hourly.time[currentIdx]) : ''),
-    [weather, currentIdx],
-  );
-  const dailyIdx = useMemo(
-    () => (weather && todayDateKey ? getDailyIndexForDate(weather.daily, todayDateKey) : 0),
-    [weather, todayDateKey],
-  );
+  // Fetch weather for every city whenever the list (or GPS position) changes.
+  const citiesSignature = allCities.map(c => `${cityKey(c)}:${c.latitude}:${c.longitude}`).join('|');
+  useEffect(() => {
+    if (!ready) return;
+    void refreshCities(allCities, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, citiesSignature]);
 
-  const weatherCode = weather?.hourly.weathercode[currentIdx] ?? 2;
-  const isDay = weather ? weather.hourly.is_day[currentIdx] === 1 : true;
+  // Refresh when the app returns to the foreground after a while.
+  useEffect(() => {
+    if (!ready) return;
+    const sub = AppState.addEventListener('change', state => {
+      if (state === 'active' && Date.now() - lastRefreshRef.current > FOREGROUND_REFRESH_AFTER) {
+        void refreshCities(allCities, false);
+      }
+    });
+    return () => sub.remove();
+  }, [ready, allCities, refreshCities]);
+
+  // Remember the last open city.
+  useEffect(() => {
+    if (ready) void saveLastActiveCity(activeKey);
+  }, [ready, activeKey]);
+
+  useEffect(() => {
+    if (!settingsOpen) return;
+    countCachedWeather(allCities.map(c => makeLocationKey(c.latitude, c.longitude))).then(setCachedCount);
+  }, [settingsOpen, allCities]);
+
+  // ---------- Derived data ----------
+  const weatherMap = useMemo(() => {
+    const map: Record<string, WeatherResult | undefined> = {};
+    for (const city of allCities) {
+      const key = cityKey(city);
+      const w = states[key]?.weather;
+      if (w && gpsDistance(city.latitude, city.longitude, w.meta.lat, w.meta.lon) < 5) map[key] = w;
+    }
+    return map;
+  }, [allCities, states]);
+
+  const statusMap = useMemo(() => {
+    const map: Record<string, CityStatus | undefined> = {};
+    for (const city of allCities) {
+      const key = cityKey(city);
+      const s = states[key];
+      map[key] = { loading: s ? s.loading : true, failed: s?.failed ?? false };
+    }
+    return map;
+  }, [allCities, states]);
+
+  const activeWeather = weatherMap[activeKey];
+  const currentIdx = activeWeather ? getCurrentHourIndex(activeWeather.hourly.time, activeWeather.timezone) : -1;
+  const weatherCode = activeWeather && currentIdx >= 0 ? activeWeather.hourly.weathercode[currentIdx] : 2;
+  const isDay = activeWeather && currentIdx >= 0 ? activeWeather.hourly.is_day[currentIdx] === 1 : true;
 
   const liveWidgetSnapshot = useMemo(() => {
-    if (!weather) return null;
-    return buildWidgetSnapshot(activeLocation, weather);
-  }, [activeLocation, weather]);
+    const w = weatherMap.gps;
+    return w ? buildWidgetSnapshot(gpsLocation, w) : null;
+  }, [gpsLocation, weatherMap]);
 
-  const selectCityByIndex = (idx: number) => {
-    const safeIdx = Math.max(0, Math.min(allCities.length - 1, idx));
-    const target = allCities[safeIdx];
-    if (!target) return;
-    setActiveIndex(safeIdx);
-    setRefreshing(true);
-    loadWeatherForLocation(target, safeIdx === 0);
+  const anyLoading = Object.values(statusMap).some(s => s?.loading);
+
+  // ---------- City pager ----------
+  const [pager, setPager] = useState({ w: 0, h: 0 });
+  const pagerRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+
+  const onPagerLayout = (e: LayoutChangeEvent) => {
+    const { width, height } = e.nativeEvent.layout;
+    setPager(prev => (prev.w === width && prev.h === height ? prev : { w: width, h: height }));
   };
 
-  if (landscapeHour !== undefined && weather) {
+  useEffect(() => {
+    if (pager.w > 0) pagerRef.current?.scrollTo({ x: safeIndex * pager.w, y: 0, animated: false });
+    // Only re-sync on layout/list-size changes; user swipes update the index themselves.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pager.w, allCities.length]);
+
+  const selectCityIndex = useCallback(
+    (idx: number) => {
+      const next = Math.max(0, Math.min(allCities.length - 1, idx));
+      const distance = Math.abs(next - activeIndexRef.current);
+      setActiveIndex(next);
+      if (pager.w > 0) {
+        pagerRef.current?.scrollTo({ x: next * pager.w, y: 0, animated: distance === 1 });
+      }
+    },
+    [allCities.length, pager.w],
+  );
+
+  const onMomentumEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (pager.w <= 0) return;
+    const idx = Math.round(e.nativeEvent.contentOffset.x / pager.w);
+    if (idx !== activeIndexRef.current && idx >= 0 && idx < allCities.length) setActiveIndex(idx);
+  };
+
+  // ---------- City list actions ----------
+  const handleAddCity = (loc: SavedLocation) => {
+    const nearby = allCities.find(c => gpsDistance(c.latitude, c.longitude, loc.latitude, loc.longitude) < 15);
+    if (nearby) {
+      showToast(`Ta okolica (${nearby.name}) jest już na Twojej liście`, 'info');
+      return;
+    }
+    const next = [...savedCities, loc];
+    setSavedCities(next);
+    void saveSavedCities(next);
+    showToast(`Dodano ${loc.name}`, 'success');
+  };
+
+  const handleDeleteCity = (index: number) => {
+    const target = allCities[index];
+    if (!target || index === 0) return;
+    const next = savedCities.filter((_, i) => i !== index - 1);
+    setSavedCities(next);
+    void saveSavedCities(next);
+    if (index < activeIndexRef.current) {
+      setActiveIndex(activeIndexRef.current - 1);
+    } else if (index === activeIndexRef.current) {
+      setActiveIndex(Math.max(0, Math.min(index, next.length)));
+    }
+    showToast(`Usunięto ${target.name}`, 'success');
+  };
+
+  const handlePullRefresh = () => {
+    setPullRefreshing(true);
+    refreshAllWithToast(allCities).finally(() => setPullRefreshing(false));
+  };
+
+  const handleClearCache = async () => {
+    await clearWeatherCache();
+    showToast('Wyczyszczono pamięć podręczną pogody', 'success');
+    void refreshAllWithToast(allCities);
+  };
+
+  // ---------- Render ----------
+  if (landscapeHour !== undefined && activeWeather) {
     return (
       <LandscapeChartScreen
         location={activeLocation}
-        weather={weather}
+        weather={activeWeather}
         initialHourIso={landscapeHour ?? undefined}
         onClose={() => setLandscapeHour(undefined)}
       />
@@ -189,132 +389,87 @@ export function HomeScreen() {
   return (
     <WeatherBackground weatherCode={weatherCode} isDay={isDay}>
       <SafeAreaView style={styles.safe}>
-        {loading && !weather ? (
-          <View style={styles.centerBox}>
-            <ActivityIndicator size="large" color="#ffffff" />
-            <Text style={styles.loadingText}>Pobieranie prognozy...</Text>
-          </View>
-        ) : errorMsg && !weather ? (
-          <View style={styles.centerBox}>
-            <Text style={styles.errorText}>{errorMsg}</Text>
-            <Pressable
-              onPress={() => loadWeatherForLocation(activeLocation, activeIndex === 0)}
-              style={styles.retryBtn}
+        <View style={styles.pagerHost} onLayout={onPagerLayout}>
+          {pager.w > 0 ? (
+            <ScrollView
+              ref={pagerRef}
+              horizontal
+              pagingEnabled
+              bounces
+              showsHorizontalScrollIndicator={false}
+              onMomentumScrollEnd={onMomentumEnd}
+              scrollEventThrottle={32}
+              decelerationRate="fast"
+              overScrollMode="never"
             >
-              <Text style={styles.retryText}>Spróbuj ponownie</Text>
-            </Pressable>
-          </View>
-        ) : weather ? (
-          <ScrollView
-            contentContainerStyle={styles.scrollContent}
-            showsVerticalScrollIndicator={false}
-            refreshControl={
-              <RefreshControl
-                refreshing={refreshing}
-                tintColor="#ffffff"
-                onRefresh={() => {
-                  setRefreshing(true);
-                  loadWeatherForLocation(activeLocation, activeIndex === 0);
-                }}
-              />
-            }
-          >
-            {/* 1. PWA-Style Hero Card (City, Temp, Capsule, 3D Icon, Wind/AQI Tiles, Rower Bar) */}
-            <HeroCard
-              location={activeLocation}
-              hourly={weather.hourly}
-              daily={weather.daily}
-              currentIdx={currentIdx}
-              dailyIdx={dailyIdx}
-              airQuality={weather.airQuality}
-              lastUpdated={weather.meta.fetchedAt}
-              isFromCache={weather.meta.fromCache}
-              isRefreshing={refreshing}
-              onRefresh={() => {
-                setRefreshing(true);
-                loadWeatherForLocation(activeLocation, activeIndex === 0);
-              }}
-              onOpenCities={() => setCityModalOpen(true)}
-              commuteHours={commuteHours}
-              onChangeCommuteHours={next => {
-                setCommuteHours(next);
-                saveCommuteHours(next);
-              }}
-            />
+              {allCities.map((city, index) => {
+                const key = cityKey(city);
+                const near = Math.abs(index - safeIndex) <= 1;
+                return (
+                  <View key={`${key}-${index}`} style={{ width: pager.w, height: pager.h }}>
+                    {near ? (
+                      <CitySlide
+                        location={city}
+                        weather={weatherMap[key]}
+                        status={statusMap[key]}
+                        isActive={index === safeIndex}
+                        refreshing={pullRefreshing}
+                        onRefresh={handlePullRefresh}
+                        onOpenCities={() => setCityModalOpen(true)}
+                        onOpenLandscape={hourIso => {
+                          if (weatherMap[key]) setLandscapeHour(hourIso ?? null);
+                        }}
+                        commuteHours={commuteHours}
+                        onChangeCommuteHours={next => {
+                          setCommuteHours(next);
+                          void saveCommuteHours(next);
+                        }}
+                      />
+                    ) : null}
+                  </View>
+                );
+              })}
+            </ScrollView>
+          ) : null}
+        </View>
 
-            {/* 2. Hourly Forecast (36h + Hybrid 12h Precip Chart) */}
-            <HourlyStrip
-              hourly={weather.hourly}
-              currentIdx={currentIdx}
-              onOpenLandscape={hourIso => setLandscapeHour(hourIso ?? null)}
-            />
-
-            {/* 3. 7/14-Day Forecast (Radar Droplet Gauge + Range Bar + Expandable Day Chart) */}
-            <DailyForecastList
-              daily={weather.daily}
-              hourly={weather.hourly}
-              todayDateKey={todayDateKey}
-              currentIdx={currentIdx}
-              dailyStartIdx={dailyIdx}
-            />
-
-            {/* 4. 6 Atmospheric Detail Cards (Sun/Moon, Visibility, Clouds, Humidity, UV, Pressure) */}
-            <DetailsGrid
-              hourly={weather.hourly}
-              daily={weather.daily}
-              currentIdx={currentIdx}
-              dailyIdx={dailyIdx}
-              utcOffsetSeconds={weather.utc_offset_seconds}
-            />
-          </ScrollView>
-        ) : null}
-
-        {/* Floating Bottom Toolbar matching PWA */}
         <BottomToolbar
           cityCount={allCities.length}
-          activeCityIndex={activeIndex}
-          onSelectCityIndex={selectCityByIndex}
+          activeCityIndex={safeIndex}
+          onSelectCityIndex={selectCityIndex}
           onOpenLandscape={() => {
-            if (weather) setLandscapeHour(null);
+            if (activeWeather) setLandscapeHour(null);
           }}
           onOpenWidgets={() => setWidgetModalOpen(true)}
           onOpenCities={() => setCityModalOpen(true)}
         />
 
+        <Toast toasts={toasts} onDismiss={dismissToast} />
+
         <CityModal
           visible={cityModalOpen}
           onClose={() => setCityModalOpen(false)}
-          gpsLocation={gpsLocation}
-          activeLocation={activeLocation}
-          savedCities={savedCities}
+          cities={allCities}
+          weatherMap={weatherMap}
+          statusMap={statusMap}
+          activeIndex={safeIndex}
           gpsBusy={gpsBusy}
-          onRefreshGps={refreshGpsLocation}
-          onSelectLocation={loc => {
-            const idx = allCities.findIndex(c => c.name === loc.name && c.source === loc.source);
-            if (idx >= 0) {
-              selectCityByIndex(idx);
-            } else {
-              setRefreshing(true);
-              loadWeatherForLocation(loc, false);
-            }
-          }}
-          onAddCity={loc => {
-            setSavedCities(prev => {
-              if (prev.some(c => c.name === loc.name)) return prev;
-              const next = [...prev, loc];
-              saveSavedCities(next);
-              setActiveIndex(next.length);
-              return next;
-            });
-          }}
-          onRemoveCity={name => {
-            setSavedCities(prev => {
-              const next = prev.filter(c => c.name !== name);
-              saveSavedCities(next);
-              if (activeIndex > next.length) setActiveIndex(0);
-              return next;
-            });
-          }}
+          onSelectIndex={selectCityIndex}
+          onDeleteCity={handleDeleteCity}
+          onAddCity={handleAddCity}
+          onRetryGps={() => void retryGps('Odświeżam pozycję GPS...')}
+          onOpenSettings={() => setSettingsOpen(true)}
+        />
+
+        <SettingsModal
+          visible={settingsOpen}
+          onClose={() => setSettingsOpen(false)}
+          onRefreshAll={() => void refreshAllWithToast(allCities)}
+          onRetryGps={() => void retryGps('Wyszukuję pozycję GPS...')}
+          onClearCache={() => void handleClearCache()}
+          weatherLoading={anyLoading}
+          citiesCount={allCities.length}
+          savedForecastCount={cachedCount}
         />
 
         <WidgetPreviewModal
@@ -334,36 +489,7 @@ const styles = StyleSheet.create({
     maxWidth: 460,
     alignSelf: 'center',
   },
-  centerBox: {
+  pagerHost: {
     flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 12,
-    padding: 24,
-  },
-  loadingText: {
-    color: '#e4e4e7',
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  errorText: {
-    color: '#fecaca',
-    fontSize: 14,
-    textAlign: 'center',
-  },
-  retryBtn: {
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.18)',
-  },
-  retryText: {
-    color: '#ffffff',
-    fontWeight: '700',
-  },
-  scrollContent: {
-    paddingHorizontal: 12,
-    paddingTop: 10,
-    paddingBottom: 86,
   },
 });

@@ -51,7 +51,7 @@ function createDemo4x2Snapshot(kind: 'rain' | 'fog'): WidgetSnapshot {
       precipSumToday: 0,
       windKmh: 6,
       gustsMaxKmh: 14,
-      windDirCode: 'SW',
+      windDirCode: 'Pd-Zach',
       aqi: 56,
       aqiLabel: 'Umiarkowana',
       aqiColor: '#fbbf24',

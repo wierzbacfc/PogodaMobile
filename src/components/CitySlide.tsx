@@ -1,0 +1,293 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Animated, Easing, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import type { CommuteHours } from '../lib/cycling';
+import type { SavedLocation, WeatherResult } from '../lib/types';
+import {
+  formatForecastDateTime,
+  formatTemp,
+  getCurrentHourIndex,
+  getDailyIndexForDate,
+  getDateKeyFromHour,
+} from '../lib/utils';
+import type { CityStatus } from './CityModal';
+import { DailyForecastList } from './DailyForecastList';
+import { DetailsGrid } from './DetailsGrid';
+import { HeroCard } from './HeroCard';
+import { HourlyStrip } from './HourlyStrip';
+import { Icon } from './Icon';
+
+interface CitySlideProps {
+  location: SavedLocation;
+  weather?: WeatherResult;
+  status?: CityStatus;
+  isActive: boolean;
+  refreshing?: boolean;
+  onRefresh: () => void;
+  onOpenCities: () => void;
+  onOpenLandscape: (hourIso?: string | null) => void;
+  commuteHours: CommuteHours;
+  onChangeCommuteHours: (next: CommuteHours) => void;
+}
+
+function lastHourIndexWithData(weather: WeatherResult): number {
+  const { time, temperature_2m } = weather.hourly;
+  const limit = Date.now() + 86400000;
+  let best = -1;
+  for (let i = 0; i < time.length; i++) {
+    if (temperature_2m[i] != null && new Date(time[i]).getTime() <= limit) best = i;
+  }
+  return best;
+}
+
+function SkeletonBlock({ style }: { style: object }) {
+  const [v] = useState(() => new Animated.Value(0.45));
+  useEffect(() => {
+    const anim = Animated.loop(
+      Animated.sequence([
+        Animated.timing(v, { toValue: 1, duration: 900, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+        Animated.timing(v, { toValue: 0.45, duration: 900, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+      ]),
+    );
+    anim.start();
+    return () => anim.stop();
+  }, [v]);
+  return <Animated.View style={[style, { opacity: v }]} />;
+}
+
+function WeatherSkeleton() {
+  return (
+    <View style={styles.skeletonWrap}>
+      <View style={styles.skeletonHero}>
+        <View style={styles.skeletonRow}>
+          <SkeletonBlock style={[styles.bar, { width: 128, height: 20 }]} />
+          <SkeletonBlock style={[styles.bar, { width: 32, height: 32, borderRadius: 16 }]} />
+        </View>
+        <SkeletonBlock style={[styles.bar, { width: 176, height: 80, borderRadius: 16 }]} />
+        <View style={styles.skeletonRow}>
+          <SkeletonBlock style={[styles.bar, { width: 112, height: 16 }]} />
+          <SkeletonBlock style={[styles.bar, { width: 80, height: 16 }]} />
+        </View>
+      </View>
+      <View style={styles.skeletonCard}>
+        <SkeletonBlock style={[styles.bar, { width: 112, height: 12 }]} />
+        <View style={styles.skeletonRow}>
+          {Array.from({ length: 5 }).map((_, i) => (
+            <SkeletonBlock key={i} style={styles.hourPill} />
+          ))}
+        </View>
+      </View>
+      <View style={styles.skeletonCard}>
+        <SkeletonBlock style={[styles.bar, { width: 96, height: 12 }]} />
+        {Array.from({ length: 5 }).map((_, i) => (
+          <View key={i} style={styles.skeletonRow}>
+            <SkeletonBlock style={[styles.bar, { width: 48, height: 16 }]} />
+            <SkeletonBlock style={[styles.bar, { width: 20, height: 20, borderRadius: 10 }]} />
+            <SkeletonBlock style={[styles.bar, { flex: 1, height: 8, borderRadius: 4 }]} />
+            <SkeletonBlock style={[styles.bar, { width: 48, height: 16 }]} />
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+export const CitySlide = React.memo(function CitySlide({
+  location,
+  weather,
+  status,
+  isActive,
+  refreshing = false,
+  onRefresh,
+  onOpenCities,
+  onOpenLandscape,
+  commuteHours,
+  onChangeCommuteHours,
+}: CitySlideProps) {
+  const loading = status?.loading ?? !weather;
+  const failed = status?.failed ?? false;
+
+  const currentIdx = useMemo(
+    () => (weather ? getCurrentHourIndex(weather.hourly.time, weather.timezone) : -1),
+    [weather],
+  );
+  const hasWeather = !!weather && currentIdx >= 0;
+  const historicalIdx = !hasWeather && weather ? lastHourIndexWithData(weather) : -1;
+  const historicalTime = historicalIdx >= 0 ? weather?.hourly.time[historicalIdx] : undefined;
+  const historicalTemp = historicalIdx >= 0 ? weather?.hourly.temperature_2m[historicalIdx] : null;
+
+  const todayDateKey = hasWeather ? getDateKeyFromHour(weather!.hourly.time[currentIdx]) : '';
+  const dailyIdx = hasWeather ? getDailyIndexForDate(weather!.daily, todayDateKey) : 0;
+
+  return (
+    <ScrollView
+      contentContainerStyle={styles.scrollContent}
+      showsVerticalScrollIndicator={false}
+      overScrollMode="never"
+      refreshControl={
+        isActive ? (
+          <RefreshControl refreshing={refreshing} tintColor="#60a5fa" colors={['#3b82f6']} onRefresh={onRefresh} progressBackgroundColor="#18181b" />
+        ) : undefined
+      }
+    >
+      {!hasWeather ? (
+        (failed || weather) && (!loading || historicalTime) ? (
+          <View style={styles.errorCard}>
+            <View style={styles.errorIcon}>
+              <Icon name="circle-alert" size={24} color="#f87171" strokeWidth={2} />
+            </View>
+            <View style={{ alignItems: 'center' }}>
+              <Text style={styles.errorTitle}>{location.name}</Text>
+              <Text style={styles.errorSub}>Brak aktualnej prognozy</Text>
+              {historicalTime ? (
+                <Text style={styles.errorSaved}>
+                  Ostatni zapis · {formatForecastDateTime(historicalTime)}
+                  {historicalTemp != null ? ` · ${formatTemp(historicalTemp)}` : ''}
+                </Text>
+              ) : null}
+            </View>
+            <Pressable onPress={onRefresh} disabled={loading} style={[styles.retryBtn, loading && { opacity: 0.6 }]}>
+              <Icon name="refresh-cw" size={14} color="#93c5fd" strokeWidth={2.2} />
+              <Text style={styles.retryText}>{loading ? 'Odświeżam…' : 'Spróbuj ponownie'}</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <WeatherSkeleton />
+        )
+      ) : (
+        <>
+          <HeroCard
+            location={location}
+            hourly={weather!.hourly}
+            daily={weather!.daily}
+            currentIdx={currentIdx}
+            dailyIdx={dailyIdx}
+            airQuality={weather!.airQuality}
+            lastUpdated={weather!.meta.fetchedAt}
+            isFromCache={weather!.meta.fromCache}
+            isRefreshing={loading}
+            onRefresh={onRefresh}
+            onOpenCities={onOpenCities}
+            commuteHours={commuteHours}
+            onChangeCommuteHours={onChangeCommuteHours}
+          />
+          <HourlyStrip
+            hourly={weather!.hourly}
+            currentIdx={currentIdx}
+            onOpenLandscape={hourIso => onOpenLandscape(hourIso ?? null)}
+          />
+          <DailyForecastList
+            daily={weather!.daily}
+            hourly={weather!.hourly}
+            todayDateKey={todayDateKey}
+            currentIdx={currentIdx}
+            dailyStartIdx={dailyIdx}
+          />
+          <DetailsGrid
+            hourly={weather!.hourly}
+            daily={weather!.daily}
+            currentIdx={currentIdx}
+            dailyIdx={dailyIdx}
+            utcOffsetSeconds={weather!.utc_offset_seconds}
+          />
+        </>
+      )}
+    </ScrollView>
+  );
+});
+
+const styles = StyleSheet.create({
+  scrollContent: {
+    paddingHorizontal: 14,
+    paddingTop: 28,
+    paddingBottom: 110,
+    gap: 14,
+  },
+  skeletonWrap: {
+    gap: 16,
+  },
+  skeletonHero: {
+    gap: 16,
+    padding: 24,
+    borderRadius: 24,
+    backgroundColor: 'rgba(24,24,27,0.5)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.10)',
+  },
+  skeletonCard: {
+    gap: 12,
+    padding: 16,
+    borderRadius: 16,
+    backgroundColor: 'rgba(24,24,27,0.5)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.10)',
+  },
+  skeletonRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  bar: {
+    borderRadius: 8,
+    backgroundColor: 'rgba(255,255,255,0.10)',
+  },
+  hourPill: {
+    width: 56,
+    height: 92,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.05)',
+  },
+  errorCard: {
+    marginTop: 48,
+    padding: 24,
+    alignItems: 'center',
+    gap: 16,
+    borderRadius: 24,
+    backgroundColor: 'rgba(24,24,27,0.6)',
+    borderWidth: 1,
+    borderColor: 'rgba(239,68,68,0.20)',
+  },
+  errorIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 16,
+    backgroundColor: 'rgba(239,68,68,0.10)',
+    borderWidth: 1,
+    borderColor: 'rgba(239,68,68,0.20)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  errorTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#ffffff',
+    marginBottom: 4,
+  },
+  errorSub: {
+    fontSize: 12,
+    color: '#d4d4d8',
+  },
+  errorSaved: {
+    marginTop: 8,
+    fontSize: 12,
+    color: '#fde68a',
+  },
+  retryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: 'rgba(37,99,235,0.30)',
+    borderWidth: 1,
+    borderColor: 'rgba(59,130,246,0.30)',
+  },
+  retryText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#93c5fd',
+  },
+});

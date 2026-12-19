@@ -133,19 +133,86 @@ export function getDayLabel(isoDate: string, todayDateKey: string): string {
   return days[new Date(isoDate + 'T12:00:00Z').getUTCDay()];
 }
 
+export function degreesToCardinal(deg: number): string {
+  const dirs = ['Pn', 'Pn-Wsch', 'Wsch', 'Pd-Wsch', 'Pd', 'Pd-Zach', 'Zach', 'Pn-Zach'];
+  return dirs[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
+}
+
 export function getWindDirectionDetails(deg: number) {
   const dirs = [
-    { short: 'N', pl: 'z północy', code: 'Pn' },
-    { short: 'NE', pl: 'z płn.-wsch.', code: 'Pn-W' },
-    { short: 'E', pl: 'ze wschodu', code: 'Wsch' },
-    { short: 'SE', pl: 'z płd.-wsch.', code: 'Pd-W' },
-    { short: 'S', pl: 'z południa', code: 'Pd' },
-    { short: 'SW', pl: 'z płd.-zach.', code: 'Pd-Z' },
-    { short: 'W', pl: 'z zachodu', code: 'Zach' },
-    { short: 'NW', pl: 'z płn.-zach.', code: 'Pn-Z' },
+    { short: 'N', pl: 'Północny', code: 'Pn' },
+    { short: 'NE', pl: 'Płn.-Wsch.', code: 'Pn-Wsch' },
+    { short: 'E', pl: 'Wschodni', code: 'Wsch' },
+    { short: 'SE', pl: 'Płd.-Wsch.', code: 'Pd-Wsch' },
+    { short: 'S', pl: 'Południowy', code: 'Pd' },
+    { short: 'SW', pl: 'Płd.-Zach.', code: 'Pd-Zach' },
+    { short: 'W', pl: 'Zachodni', code: 'Zach' },
+    { short: 'NW', pl: 'Płn.-Zach.', code: 'Pn-Zach' },
   ];
   const idx = Math.round((((deg % 360) + 360) % 360) / 45) % 8;
   return { ...dirs[idx], deg: Math.round(deg) };
+}
+
+export function getLocationSourceLabel(source: string): string {
+  if (source === 'gps') return 'Pozycja GPS';
+  if (source === 'last') return 'Ostatnia pozycja';
+  if (source === 'default') return 'Lokalizacja domyślna';
+  return '';
+}
+
+export interface WindColorTheme {
+  levelLabel: string;
+  textColor: string;
+  borderColor: string;
+  bgColor: string;
+}
+
+export function getWindColorTheme(speedKmh: number, gustsKmh = 0): WindColorTheme {
+  const speed = Math.max(0, speedKmh || 0);
+  const gusts = Math.max(speed, gustsKmh || 0);
+  if (speed >= 55 || gusts >= 72) {
+    return { levelLabel: 'Wichura', textColor: '#fb7185', borderColor: 'rgba(251,113,133,0.35)', bgColor: 'rgba(244,63,94,0.15)' };
+  }
+  if (speed >= 38 || gusts >= 55) {
+    return { levelLabel: 'Silny wiatr', textColor: '#fb923c', borderColor: 'rgba(251,146,60,0.35)', bgColor: 'rgba(249,115,22,0.15)' };
+  }
+  if (speed >= 25 || gusts >= 38) {
+    return { levelLabel: 'Porywisty', textColor: '#fbbf24', borderColor: 'rgba(251,191,36,0.35)', bgColor: 'rgba(245,158,11,0.15)' };
+  }
+  if (speed >= 12 || gusts >= 22) {
+    return { levelLabel: 'Umiarkowany', textColor: '#22d3ee', borderColor: 'rgba(34,211,238,0.35)', bgColor: 'rgba(6,182,212,0.15)' };
+  }
+  return { levelLabel: 'Łagodny', textColor: '#34d399', borderColor: 'rgba(52,211,153,0.35)', bgColor: 'rgba(16,185,129,0.15)' };
+}
+
+export function getBeaufortInfo(speedKmh: number) {
+  const kmh = Math.max(0, speedKmh || 0);
+  if (kmh < 1) return { bft: 0, label: 'Cisza', percent: 2, desc: 'Dym unosi się pionowo.' };
+  if (kmh <= 5) return { bft: 1, label: 'Powiew', percent: 8, desc: 'Ruch powietrza ledwo wyczuwalny.' };
+  if (kmh <= 11) return { bft: 2, label: 'Słaby wiatr', percent: 16, desc: 'Liście szeleszczą, wiatr czuć na twarzy.' };
+  if (kmh <= 19) return { bft: 3, label: 'Łagodny wiatr', percent: 25, desc: 'Liście i małe gałązki w ciągłym ruchu.' };
+  if (kmh <= 28) return { bft: 4, label: 'Umiarkowany', percent: 34, desc: 'Podnosi kurz i kawałki papieru.' };
+  if (kmh <= 38) return { bft: 5, label: 'Dość silny', percent: 45, desc: 'Małe drzewa kołyszą się.' };
+  if (kmh <= 49) return { bft: 6, label: 'Silny wiatr', percent: 55, desc: 'Grube gałęzie w ruchu, trudność z parasolem.' };
+  if (kmh <= 61) return { bft: 7, label: 'Bardzo silny', percent: 68, desc: 'Całe drzewa w ruchu, opór przy chodzeniu.' };
+  if (kmh <= 74) return { bft: 8, label: 'Wichura', percent: 80, desc: 'Łamie gałęzie, utrudniony chód pod wiatr.' };
+  if (kmh <= 88) return { bft: 9, label: 'Silna wichura', percent: 90, desc: 'Drobne uszkodzenia budynków, dachówki.' };
+  return { bft: 10, label: 'Sztorm', percent: 100, desc: 'Wyrywa drzewa z korzeniami, znaczne szkody.' };
+}
+
+export function getMoonPhaseInfo(date: Date = new Date()) {
+  const lp = 2551442.877;
+  const now = date.getTime() / 1000;
+  const newMoonRef = 947163600;
+  const phase = ((((now - newMoonRef) % lp) + lp) % lp) / lp;
+  if (phase < 0.03 || phase > 0.97) return { icon: '🌑', label: 'Nów', percent: 0 };
+  if (phase < 0.22) return { icon: '🌒', label: 'Młody księżyc', percent: Math.round(phase * 100 * 2) };
+  if (phase < 0.28) return { icon: '🌓', label: 'Pierwsza kwadra', percent: 50 };
+  if (phase < 0.47) return { icon: '🌔', label: 'Przybywający', percent: Math.round(50 + (phase - 0.25) * 200) };
+  if (phase < 0.53) return { icon: '🌕', label: 'Pełnia', percent: 100 };
+  if (phase < 0.72) return { icon: '🌖', label: 'Ubywający', percent: Math.round(100 - (phase - 0.5) * 200) };
+  if (phase < 0.78) return { icon: '🌗', label: 'Ostatnia kwadra', percent: 50 };
+  return { icon: '🌘', label: 'Stary księżyc', percent: Math.round((1 - phase) * 100 * 2) };
 }
 
 export function getAqiStatus(aqi: number | null) {
@@ -272,6 +339,16 @@ export function degreesToArrow(deg: number): string {
   return dirs[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
 }
 
+export function formatForecastDateTime(isoString: string): string {
+  const [year, month, day] = getDateKeyFromHour(isoString).split('-');
+  return `${day}.${month}.${year}, ${formatTime(isoString)}`;
+}
+
+export function formatAirQualityValue(value: number | null | undefined, unit?: string): string {
+  if (value == null) return '—';
+  return unit ? `${Math.round(value)} ${unit}` : String(Math.round(value));
+}
+
 export function formatPrecipitationProbability(probability: number | null | undefined): string {
   return probability == null ? '—' : `${Math.round(probability)}%`;
 }
@@ -298,20 +375,20 @@ export function uvDescription(index: number): string {
 
 export function getVisibilityInfo(m: number | null | undefined) {
   if (m == null) return { km: '—', label: 'Brak danych', color: '#a1a1aa', advice: 'Brak danych o widoczności.' };
-  const km = (m / 1000).toFixed(1).replace('.', ',');
+  const km = (m / 1000).toFixed(1);
   if (m >= 10000) return { km: '10+', label: 'Doskonała', color: '#34d399', advice: 'Idealna widoczność na drodze i w podróży.' };
   if (m >= 5000) return { km, label: 'Dobra', color: '#5eead4', advice: 'Warunki w pełni bezpieczne.' };
   if (m >= 2000) return { km, label: 'Umiarkowana', color: '#fcd34d', advice: 'Lekkie zamglenie w oddali.' };
   if (m >= 1000) return { km, label: 'Słaba (Zamglenie)', color: '#fb923c', advice: 'Zachowaj ostrożność podczas jazdy.' };
-  return { km, label: 'Gęsta mgła', color: '#fb7185', advice: 'Bardzo trudne warunki widoczności na drodze.' };
+  return { km, label: 'Gęsta mgła', color: '#fb7185', advice: 'Bardzo niebezpieczne warunki na drodze!' };
 }
 
 export function getCloudCoverInfo(percent?: number) {
-  const val = Math.min(100, Math.max(0, Math.round(percent ?? 0)));
-  if (val < 15) return { percent: val, label: 'Bezchmurnie', desc: 'Czyste niebo z pełnym słońcem.' };
-  if (val < 40) return { percent: val, label: 'Małe zachm.', desc: 'Pojedyncze obłoki, dużo przejaśnień.' };
+  const val = Math.min(100, Math.max(0, percent ?? 0));
+  if (val < 15) return { percent: val, label: 'Bezchmurnie', desc: 'Czyste niebo z pełnym nasłonecznieniem.' };
+  if (val < 40) return { percent: val, label: 'Małe zachmurzenie', desc: 'Pojedyncze obłoki, dużo słońca.' };
   if (val < 70) return { percent: val, label: 'Częściowe zachm.', desc: 'Słońce na przemian z chmurami.' };
-  if (val < 90) return { percent: val, label: 'Duże zachm.', desc: 'Niebo w większości przesłonięte chmurami.' };
+  if (val < 90) return { percent: val, label: 'Duże zachmurzenie', desc: 'Niebo w większości przesłonięte chmurami.' };
   return { percent: val, label: 'Całkowite zachm.', desc: 'Jednolita, gęsta pokrywa chmur.' };
 }
 
@@ -367,3 +444,15 @@ export function getMoonPhase(date: Date = new Date()) {
   if (phase < 0.78) return { name: 'Ostatnia kwadra', icon: '🌗', illumination };
   return { name: 'Ubywający sierp', icon: '🌘', illumination };
 }
+
+export function gpsDistance(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
+}
+

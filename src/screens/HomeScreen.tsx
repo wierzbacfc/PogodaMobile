@@ -14,10 +14,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { BottomToolbar } from '../components/BottomToolbar';
 import { CityModal, type CityStatus } from '../components/CityModal';
 import { CitySlide } from '../components/CitySlide';
+import { RadarModal } from '../components/RadarModal';
 import { SettingsModal } from '../components/SettingsModal';
+import { SolarHorizonModal } from '../components/SolarHorizonModal';
 import { Toast, useToast } from '../components/Toast';
 import { WeatherBackground } from '../components/WeatherBackground';
-import { WidgetPreviewModal } from '../components/WidgetPreviewModal';
 import { fetchFullWeather, reverseGeocode } from '../lib/api';
 import { DEFAULT_COMMUTE_HOURS, type CommuteHours } from '../lib/cycling';
 import {
@@ -64,7 +65,8 @@ export function HomeScreen() {
 
   const [cityModalOpen, setCityModalOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [widgetModalOpen, setWidgetModalOpen] = useState(false);
+  const [radarOpen, setRadarOpen] = useState(false);
+  const [solarOpen, setSolarOpen] = useState(false);
   const [landscapeHour, setLandscapeHour] = useState<string | null | undefined>(undefined);
   const { toasts, showToast, dismissToast } = useToast();
 
@@ -296,11 +298,6 @@ export function HomeScreen() {
   const weatherCode = activeWeather && currentIdx >= 0 ? activeWeather.hourly.weathercode[currentIdx] : 2;
   const isDay = activeWeather && currentIdx >= 0 ? activeWeather.hourly.is_day[currentIdx] === 1 : true;
 
-  const liveWidgetSnapshot = useMemo(() => {
-    const w = weatherMap.gps;
-    return w ? buildWidgetSnapshot(gpsLocation, w) : null;
-  }, [gpsLocation, weatherMap]);
-
   const anyLoading = Object.values(statusMap).some(s => s?.loading);
 
   // ---------- City pager ----------
@@ -440,7 +437,8 @@ export function HomeScreen() {
           onOpenLandscape={() => {
             if (activeWeather) setLandscapeHour(null);
           }}
-          onOpenWidgets={() => setWidgetModalOpen(true)}
+          onOpenRadar={() => setRadarOpen(true)}
+          onOpenSolar={() => setSolarOpen(true)}
           onOpenCities={() => setCityModalOpen(true)}
         />
 
@@ -472,11 +470,23 @@ export function HomeScreen() {
           savedForecastCount={cachedCount}
         />
 
-        <WidgetPreviewModal
-          visible={widgetModalOpen}
-          onClose={() => setWidgetModalOpen(false)}
-          liveSnapshot={liveWidgetSnapshot}
-        />
+        {radarOpen ? (
+          <RadarModal
+            cityName={activeLocation.name}
+            latitude={activeLocation.latitude}
+            longitude={activeLocation.longitude}
+            timezone={activeWeather?.timezone}
+            onClose={() => setRadarOpen(false)}
+          />
+        ) : null}
+
+        {solarOpen ? (
+          <SolarHorizonModal
+            visible
+            location={activeLocation}
+            onClose={() => setSolarOpen(false)}
+          />
+        ) : null}
       </SafeAreaView>
     </WeatherBackground>
   );

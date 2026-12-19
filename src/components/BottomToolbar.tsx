@@ -7,20 +7,22 @@ interface BottomToolbarProps {
   activeCityIndex: number;
   onSelectCityIndex: (index: number) => void;
   onOpenLandscape: () => void;
-  onOpenWidgets: () => void;
+  onOpenRadar: () => void;
+  onOpenSolar: () => void;
   onOpenCities: () => void;
 }
 
 /**
  * Floating dark glass bottom dock mirroring the Pogoda PWA BottomToolbar + CityDots:
- * Left: Landscape Chart | Center: City dots (GPS Navigation2 + pills) | Right: Widgets + City list.
+ * Left: Landscape Chart | Center: City dots (GPS Navigation2 + pills) | Right: Radar + Sun + City list.
  */
 export function BottomToolbar({
   cityCount,
   activeCityIndex,
   onSelectCityIndex,
   onOpenLandscape,
-  onOpenWidgets,
+  onOpenRadar,
+  onOpenSolar,
   onOpenCities,
 }: BottomToolbarProps) {
   const count = Math.max(1, cityCount);
@@ -79,14 +81,22 @@ export function BottomToolbar({
           {showMore ? <Text style={styles.moreDots}>...</Text> : null}
         </View>
 
-        {/* Right: Widgets + Cities Menu */}
+        {/* Right: Radar + Nasłonecznienie + Cities Menu */}
         <View style={styles.rightGroup}>
           <Pressable
-            onPress={onOpenWidgets}
-            style={[styles.iconBtn, styles.widgetBtn]}
-            accessibilityLabel="Podgląd widżetów"
+            onPress={onOpenRadar}
+            style={[styles.iconBtn, styles.radarBtn]}
+            accessibilityLabel="Radar opadów"
           >
-            <Icon name="layout-grid" size={18} color="#7dd3fc" strokeWidth={2.2} />
+            <Icon name="radar" size={18} color="#7dd3fc" strokeWidth={2.2} />
+          </Pressable>
+
+          <Pressable
+            onPress={onOpenSolar}
+            style={[styles.iconBtn, styles.solarBtn]}
+            accessibilityLabel="Nasłonecznienie"
+          >
+            <Icon name="sun" size={18} color="#fbbf24" strokeWidth={2.3} />
           </Pressable>
 
           <Pressable
@@ -144,9 +154,17 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 3 },
     elevation: 4,
   },
-  widgetBtn: {
-    backgroundColor: 'rgba(14,165,233,0.16)',
-    borderColor: 'rgba(56,189,248,0.36)',
+  radarBtn: {
+    backgroundColor: 'rgba(14,165,233,0.15)',
+    borderColor: 'rgba(56,189,248,0.35)',
+  },
+  solarBtn: {
+    backgroundColor: 'rgba(245,158,11,0.15)',
+    borderColor: 'rgba(251,191,36,0.35)',
+    shadowColor: '#fbbf24',
+    shadowOpacity: 0.25,
+    shadowRadius: 7,
+    shadowOffset: { width: 0, height: 0 },
   },
   dotsWrap: {
     flex: 1,

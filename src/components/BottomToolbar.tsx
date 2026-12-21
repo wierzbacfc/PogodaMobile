@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { LayoutChangeEvent, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from './Icon';
 
 interface DotTier {
@@ -39,6 +40,7 @@ export function BottomToolbar({
   onOpenSolar,
   onOpenCities,
 }: BottomToolbarProps) {
+  const insets = useSafeAreaInsets();
   const count = Math.max(1, cityCount);
   const maxDots = Math.min(count, 8);
   const [dotsWidth, setDotsWidth] = useState(0);
@@ -69,7 +71,7 @@ export function BottomToolbar({
   const showMore = count > showDots;
 
   return (
-    <View style={styles.outer} pointerEvents="box-none">
+    <View style={[styles.outer, { bottom: 14 + Math.max(0, insets.bottom) }]} pointerEvents="box-none">
       <View style={styles.dock}>
         {/* Left: Landscape Chart */}
         <Pressable

@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Animated,
   AppState,
+  Easing,
   LayoutChangeEvent,
   NativeScrollEvent,
   NativeSyntheticEvent,
@@ -45,6 +47,7 @@ import {
 import type { SavedLocation, WeatherResult } from '../lib/types';
 import { getCurrentHourIndex, gpsDistance } from '../lib/utils';
 import { useAppUpdate } from '../lib/use-app-update';
+import { useLandscapeTilt } from '../hooks/useLandscapeTilt';
 import { buildWidgetSnapshot } from '../lib/widget-data';
 import { syncAndroidWidgets } from '../widgets/widget-task-handler';
 import { LandscapeChartScreen } from './LandscapeChartScreen';
@@ -54,6 +57,14 @@ const FOREGROUND_REFRESH_AFTER = 300_000; // 5 minutes
 
 type Outcome = 'updated' | 'cached' | 'failed';
 type CityState = CityStatus & { weather?: WeatherResult };
+interface ChartState {
+  /** undefined = closed; null/string = requested open (null picks "now"). */
+  hour: string | null | undefined;
+  auto: boolean;
+  mounted: boolean;
+  rotation: 90 | -90;
+  suppressed: boolean;
+}
 
 export function HomeScreen() {
   const [gpsLocation, setGpsLocation] = useState<SavedLocation>(DEFAULT_LOCATION);
@@ -71,7 +82,14 @@ export function HomeScreen() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [radarOpen, setRadarOpen] = useState(false);
   const [solarOpen, setSolarOpen] = useState(false);
-  const [landscapeHour, setLandscapeHour] = useState<string | null | undefined>(undefined);
+  const [chart, setChart] = useState<ChartState>({
+    hour: undefined,
+    auto: false,
+    mounted: false,
+    rotation: 90,
+    suppressed: false,
+  });
+  const [chartAnim] = useState(() => new Animated.Value(0));
   const { toasts, showToast, dismissToast } = useToast();
   const {
     state: appUpdate,
@@ -310,6 +328,90 @@ export function HomeScreen() {
 
   const anyLoading = Object.values(statusMap).some(s => s?.loading);
 
+  // ---------- Landscape chart overlay + tilt switching ----------
+  const chartVisible = chart.hour !== undefined && !!activeWeather;
+
+  const handleTiltChange = useCallback(
+    (isLandscape: boolean, rotation: 90 | -90 | 0) => {
+      if (!isLandscape) {
+        setChart(prev => {
+          if (prev.auto && prev.hour !== undefined) {
+            return { ...prev, hour: undefined, auto: false, suppressed: false };
+          }
+          return prev.suppressed ? { ...prev, suppressed: false } : prev;
+        });
+        return;
+      }
+      if (!activeWeather) return;
+      setChart(prev => {
+        if (prev.suppressed || prev.hour !== undefined) return prev;
+        return {
+          ...prev,
+          hour: null,
+          auto: true,
+          mounted: true,
+          rotation: rotation !== 0 ? rotation : 90,
+          suppressed: false,
+        };
+      });
+    },
+    [activeWeather],
+  );
+
+  const { landscape: tiltLandscape, rotation: tiltRotation } = useLandscapeTilt(handleTiltChange);
+
+  useEffect(() => {
+    if (chartVisible) {
+      chartAnim.stopAnimation();
+      Animated.timing(chartAnim, {
+        toValue: 1,
+        duration: 300,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start();
+      return;
+    }
+    if (!chart.mounted) return;
+    chartAnim.stopAnimation();
+    Animated.timing(chartAnim, {
+      toValue: 0,
+      duration: 220,
+      easing: Easing.in(Easing.cubic),
+      useNativeDriver: true,
+    }).start(({ finished }) => {
+      if (finished) {
+        setChart(prev => (prev.hour === undefined ? { ...prev, mounted: false } : prev));
+      }
+    });
+  }, [chartVisible, chart.mounted, chartAnim]);
+
+  const openLandscapeChart = useCallback(
+    (hourIso?: string | null) => {
+      if (!activeWeather) {
+        showToast('Pogoda jeszcze si� wczytuje, spr�buj za chwil�', 'info');
+        return;
+      }
+      setChart(prev => ({
+        ...prev,
+        hour: hourIso ?? null,
+        auto: false,
+        mounted: true,
+        rotation: tiltRotation !== 0 ? tiltRotation : 90,
+        suppressed: false,
+      }));
+    },
+    [activeWeather, tiltRotation, showToast],
+  );
+
+  const closeLandscapeChart = useCallback(() => {
+    setChart(prev => ({
+      ...prev,
+      hour: undefined,
+      auto: false,
+      suppressed: tiltLandscape,
+    }));
+  }, [tiltLandscape]);
+
   // ---------- City pager ----------
   const [pager, setPager] = useState({ w: 0, h: 0 });
   const pagerRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -400,19 +502,9 @@ export function HomeScreen() {
   };
 
   // ---------- Render ----------
-  if (landscapeHour !== undefined && activeWeather) {
-    return (
-      <LandscapeChartScreen
-        location={activeLocation}
-        weather={activeWeather}
-        initialHourIso={landscapeHour ?? undefined}
-        onClose={() => setLandscapeHour(undefined)}
-      />
-    );
-  }
-
   return (
-    <WeatherBackground weatherCode={weatherCode} isDay={isDay}>
+    <>
+      <WeatherBackground weatherCode={weatherCode} isDay={isDay}>
       <SafeAreaView style={styles.safe}>
         {appUpdate.phase === 'available' && appUpdate.update ? (
           <Pressable
@@ -459,7 +551,7 @@ export function HomeScreen() {
                         onRefresh={handlePullRefresh}
                         onOpenCities={() => setCityModalOpen(true)}
                         onOpenLandscape={hourIso => {
-                          if (weatherMap[key]) setLandscapeHour(hourIso ?? null);
+                          if (weatherMap[key]) openLandscapeChart(hourIso ?? null);
                         }}
                         commuteHours={commuteHours}
                         onChangeCommuteHours={next => {
@@ -479,10 +571,7 @@ export function HomeScreen() {
           cityCount={allCities.length}
           activeCityIndex={safeIndex}
           onSelectCityIndex={selectCityIndex}
-          onOpenLandscape={() => {
-            if (activeWeather) setLandscapeHour(null);
-            else showToast('Pogoda jeszcze się wczytuje, spróbuj za chwilę', 'info');
-          }}
+          onOpenLandscape={() => openLandscapeChart(null)}
           onOpenRadar={() => setRadarOpen(true)}
           onOpenSolar={() => setSolarOpen(true)}
           onOpenCities={() => setCityModalOpen(true)}
@@ -543,6 +632,30 @@ export function HomeScreen() {
         ) : null}
       </SafeAreaView>
     </WeatherBackground>
+      {(chart.mounted || chartVisible) && activeWeather ? (
+        <Animated.View
+          style={[
+            styles.chartOverlay,
+            {
+              opacity: chartAnim,
+              transform: [
+                { scale: chartAnim.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] }) },
+                { translateY: chartAnim.interpolate({ inputRange: [0, 1], outputRange: [22, 0] }) },
+              ],
+            },
+          ]}
+          pointerEvents={chartVisible ? 'auto' : 'none'}
+        >
+          <LandscapeChartScreen
+            location={activeLocation}
+            weather={activeWeather}
+            initialHourIso={chart.hour ?? undefined}
+            rotationDeg={chart.rotation}
+            onClose={closeLandscapeChart}
+          />
+        </Animated.View>
+      ) : null}
+    </>
   );
 }
 
@@ -552,6 +665,16 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 460,
     alignSelf: 'center',
+  },
+  chartOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: '#030712',
+    zIndex: 100,
+    elevation: 100,
   },
   pagerHost: {
     flex: 1,

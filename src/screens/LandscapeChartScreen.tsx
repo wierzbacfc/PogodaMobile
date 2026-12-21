@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler, useWindowDimensions, LayoutChangeEvent, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import * as ScreenOrientation from 'expo-screen-orientation';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Icon } from '../components/Icon';
 import { UniversalSvg } from '../components/UniversalSvg';
@@ -32,6 +31,7 @@ interface LandscapeChartScreenProps {
   location: SavedLocation;
   weather: WeatherResult;
   initialHourIso?: string;
+  rotationDeg?: 90 | -90;
   onClose: () => void;
 }
 
@@ -49,6 +49,7 @@ export function LandscapeChartScreen({
   location,
   weather,
   initialHourIso,
+  rotationDeg = 90,
   onClose,
 }: LandscapeChartScreenProps) {
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
@@ -60,14 +61,6 @@ export function LandscapeChartScreen({
     () => getCurrentHourIndex(weather.hourly.time, weather.timezone),
     [weather.hourly.time, weather.timezone],
   );
-
-  useEffect(() => {
-    if (Platform.OS === 'web') return;
-    ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE).catch(() => {});
-    return () => {
-      ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {});
-    };
-  }, []);
 
   // Android system Back closes the full-screen chart instead of leaving the app.
   useEffect(() => {
@@ -864,7 +857,12 @@ export function LandscapeChartScreen({
   if (rotateForPortrait) {
     return (
       <View style={styles.rotateHost}>
-        <View style={[styles.rotateFrame, { width: windowH, height: windowW }]}>
+        <View
+          style={[
+            styles.rotateFrame,
+            { width: windowH, height: windowW, transform: [{ rotate: `${rotationDeg}deg` }] },
+          ]}
+        >
           {chartBody}
         </View>
       </View>
@@ -882,7 +880,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   rotateFrame: {
-    transform: [{ rotate: '90deg' }],
+    flexShrink: 0,
   },
   root: {
     flex: 1,

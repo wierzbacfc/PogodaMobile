@@ -1,6 +1,20 @@
-import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { LayoutChangeEvent, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Icon } from './Icon';
+
+interface DotTier {
+  gap: number;
+  gpsPad: number;
+  dotPad: number;
+  activeWidth: number;
+  moreWidth: number;
+}
+
+// Normal spacing matches the PWA dots; compact is only for 8 cities on narrow phones.
+const DOT_TIERS: DotTier[] = [
+  { gap: 3, gpsPad: 4, dotPad: 5, activeWidth: 18, moreWidth: 20 },
+  { gap: 0, gpsPad: 2, dotPad: 1, activeWidth: 12, moreWidth: 15 },
+];
 
 interface BottomToolbarProps {
   cityCount: number;
@@ -26,8 +40,33 @@ export function BottomToolbar({
   onOpenCities,
 }: BottomToolbarProps) {
   const count = Math.max(1, cityCount);
-  const showDots = Math.min(count, 8);
-  const showMore = count > 8;
+  const maxDots = Math.min(count, 8);
+  const [dotsWidth, setDotsWidth] = useState(0);
+
+  const neededWidth = (dots: number, tier: DotTier, withMore: boolean) => {
+    let total = 12 + tier.gpsPad * 2;
+    for (let idx = 1; idx < dots; idx++) {
+      total += (idx === activeCityIndex ? tier.activeWidth : 6) + tier.dotPad * 2;
+    }
+    total += tier.gap * Math.max(0, dots - 1);
+    if (withMore) total += tier.moreWidth;
+    return total;
+  };
+
+  // Use the roomiest density that fits the middle slot between the buttons.
+  let tier = DOT_TIERS[0];
+  let showDots = maxDots;
+  if (dotsWidth > 0) {
+    const roomy = DOT_TIERS.find(t => neededWidth(maxDots, t, count > maxDots) <= dotsWidth);
+    if (roomy) {
+      tier = roomy;
+    } else {
+      tier = DOT_TIERS[DOT_TIERS.length - 1];
+      while (showDots > 1 && neededWidth(showDots, tier, count > showDots) > dotsWidth) showDots--;
+    }
+  }
+  const compactDots = tier !== DOT_TIERS[0];
+  const showMore = count > showDots;
 
   return (
     <View style={styles.outer} pointerEvents="box-none">
@@ -36,13 +75,22 @@ export function BottomToolbar({
         <Pressable
           onPress={onOpenLandscape}
           style={styles.iconBtn}
+          hitSlop={8}
+          accessibilityRole="button"
           accessibilityLabel="Pełny wykres poziomy"
+          accessibilityHint="Otwiera pełnoekranowy wykres temperatury, wiatru i zachmurzenia"
         >
           <Icon name="chart-column-big" size={18} color="#93c5fd" strokeWidth={2.2} />
         </Pressable>
 
         {/* Center: City pagination dots */}
-        <View style={styles.dotsWrap}>
+        <View
+          style={[styles.dotsWrap, compactDots && { gap: tier.gap }]}
+          onLayout={(e: LayoutChangeEvent) => {
+            const width = Math.round(e.nativeEvent.layout.width);
+            setDotsWidth(prev => (Math.abs(prev - width) > 1 ? width : prev));
+          }}
+        >
           {count > 1
             ? Array.from({ length: showDots }).map((_, idx) => {
                 const isActive = idx === activeCityIndex;
@@ -52,7 +100,7 @@ export function BottomToolbar({
                     <Pressable
                       key={idx}
                       onPress={() => onSelectCityIndex(idx)}
-                      style={styles.gpsHit}
+                      style={[styles.gpsHit, compactDots && { padding: tier.gpsPad }]}
                       accessibilityLabel="Twoja lokalizacja"
                     >
                       <Icon
@@ -70,15 +118,21 @@ export function BottomToolbar({
                   <Pressable
                     key={idx}
                     onPress={() => onSelectCityIndex(idx)}
-                    style={styles.dotHit}
+                    style={[styles.dotHit, compactDots && { paddingHorizontal: tier.dotPad }]}
                     accessibilityLabel={`Miasto ${idx + 1}`}
                   >
-                    <View style={[styles.dot, isActive && styles.dotActive]} />
+                    <View
+                      style={[
+                        styles.dot,
+                        isActive && styles.dotActive,
+                        isActive && compactDots && { width: tier.activeWidth },
+                      ]}
+                    />
                   </Pressable>
                 );
               })
             : null}
-          {showMore ? <Text style={styles.moreDots}>...</Text> : null}
+          {showMore ? <Text style={[styles.moreDots, compactDots && { marginLeft: 0 }]}>...</Text> : null}
         </View>
 
         {/* Right: Radar + Nasłonecznienie + Cities Menu */}
@@ -86,6 +140,8 @@ export function BottomToolbar({
           <Pressable
             onPress={onOpenRadar}
             style={[styles.iconBtn, styles.radarBtn]}
+            hitSlop={8}
+            accessibilityRole="button"
             accessibilityLabel="Radar opadów"
           >
             <Icon name="radar" size={18} color="#7dd3fc" strokeWidth={2.2} />
@@ -94,6 +150,8 @@ export function BottomToolbar({
           <Pressable
             onPress={onOpenSolar}
             style={[styles.iconBtn, styles.solarBtn]}
+            hitSlop={8}
+            accessibilityRole="button"
             accessibilityLabel="Nasłonecznienie"
           >
             <Icon name="sun" size={18} color="#fbbf24" strokeWidth={2.3} />
@@ -102,6 +160,8 @@ export function BottomToolbar({
           <Pressable
             onPress={onOpenCities}
             style={styles.iconBtn}
+            hitSlop={8}
+            accessibilityRole="button"
             accessibilityLabel="Lista miast"
           >
             <Icon name="menu" size={18} color="#ffffff" strokeWidth={2.2} />

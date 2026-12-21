@@ -35,6 +35,13 @@ const server = http.createServer((req, res) => {
   fs.createReadStream(filePath).pipe(res);
 });
 
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`PogodaMobile preview running at http://0.0.0.0:${PORT}/`);
+// Listen on all interfaces (IPv6 + IPv4 dual-stack) so http://localhost:3336/
+// works even when the browser/chat preview resolves localhost to ::1.
+server.on('error', (err) => {
+  console.error(`Preview server error: ${err.message}`);
+  process.exit(1);
+});
+
+server.listen(PORT, () => {
+  console.log(`PogodaMobile preview running at http://localhost:${PORT}/`);
 });

@@ -5,8 +5,10 @@ import {
   NativeScrollEvent,
   NativeSyntheticEvent,
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
+  Text,
   View,
 } from 'react-native';
 import * as Location from 'expo-location';
@@ -14,6 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { BottomToolbar } from '../components/BottomToolbar';
 import { CityModal, type CityStatus } from '../components/CityModal';
 import { CitySlide } from '../components/CitySlide';
+import { Icon } from '../components/Icon';
 import { RadarModal } from '../components/RadarModal';
 import { SettingsModal } from '../components/SettingsModal';
 import { SolarHorizonModal } from '../components/SolarHorizonModal';
@@ -41,6 +44,7 @@ import {
 } from '../lib/storage';
 import type { SavedLocation, WeatherResult } from '../lib/types';
 import { getCurrentHourIndex, gpsDistance } from '../lib/utils';
+import { useAppUpdate } from '../lib/use-app-update';
 import { buildWidgetSnapshot } from '../lib/widget-data';
 import { syncAndroidWidgets } from '../widgets/widget-task-handler';
 import { LandscapeChartScreen } from './LandscapeChartScreen';
@@ -69,6 +73,12 @@ export function HomeScreen() {
   const [solarOpen, setSolarOpen] = useState(false);
   const [landscapeHour, setLandscapeHour] = useState<string | null | undefined>(undefined);
   const { toasts, showToast, dismissToast } = useToast();
+  const {
+    state: appUpdate,
+    canInstall: canInstallUpdate,
+    check: checkUpdate,
+    install: installUpdate,
+  } = useAppUpdate();
 
   const allCities = useMemo(() => [gpsLocation, ...savedCities], [gpsLocation, savedCities]);
   const safeIndex = Math.max(0, Math.min(allCities.length - 1, activeIndex));
@@ -303,6 +313,10 @@ export function HomeScreen() {
   // ---------- City pager ----------
   const [pager, setPager] = useState({ w: 0, h: 0 });
   const pagerRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const pagerSettleRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (pagerSettleRef.current) clearTimeout(pagerSettleRef.current);
+  }, []);
 
   const onPagerLayout = (e: LayoutChangeEvent) => {
     const { width, height } = e.nativeEvent.layout;
@@ -331,6 +345,20 @@ export function HomeScreen() {
     if (pager.w <= 0) return;
     const idx = Math.round(e.nativeEvent.contentOffset.x / pager.w);
     if (idx !== activeIndexRef.current && idx >= 0 && idx < allCities.length) setActiveIndex(idx);
+  };
+
+  // React Native Web never fires onMomentumScrollEnd; settle the page after scrolling stops so
+  // the web preview keeps dots, background and toolbar actions in sync with the visible city.
+  const onPagerScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (Platform.OS !== 'web' || pager.w <= 0) return;
+    const x = e.nativeEvent.contentOffset.x;
+    if (pagerSettleRef.current) clearTimeout(pagerSettleRef.current);
+    pagerSettleRef.current = setTimeout(() => {
+      const idx = Math.round(x / pager.w);
+      if (idx >= 0 && idx < allCities.length) {
+        setActiveIndex(prev => (prev === idx ? prev : idx));
+      }
+    }, 160);
   };
 
   // ---------- City list actions ----------
@@ -386,6 +414,22 @@ export function HomeScreen() {
   return (
     <WeatherBackground weatherCode={weatherCode} isDay={isDay}>
       <SafeAreaView style={styles.safe}>
+        {appUpdate.phase === 'available' && appUpdate.update ? (
+          <Pressable
+            onPress={() => setSettingsOpen(true)}
+            style={({ pressed }) => [styles.updateBanner, pressed && { opacity: 0.85 }]}
+            accessibilityRole="button"
+            accessibilityLabel={`Dostępna aktualizacja Pogody ${appUpdate.update.version}. Otwórz ustawienia, aby zainstalować.`}
+          >
+            <Icon name="download" size={14} color="#93c5fd" strokeWidth={2.4} />
+            <Text style={styles.updateBannerText} numberOfLines={1}>
+              Nowa wersja {appUpdate.update.version}
+            </Text>
+            <View style={styles.updateBannerBtn}>
+              <Text style={styles.updateBannerBtnText}>Zobacz</Text>
+            </View>
+          </Pressable>
+        ) : null}
         <View style={styles.pagerHost} onLayout={onPagerLayout}>
           {pager.w > 0 ? (
             <ScrollView
@@ -395,6 +439,7 @@ export function HomeScreen() {
               bounces
               showsHorizontalScrollIndicator={false}
               onMomentumScrollEnd={onMomentumEnd}
+              onScroll={onPagerScroll}
               scrollEventThrottle={32}
               decelerationRate="fast"
               overScrollMode="never"
@@ -436,6 +481,7 @@ export function HomeScreen() {
           onSelectCityIndex={selectCityIndex}
           onOpenLandscape={() => {
             if (activeWeather) setLandscapeHour(null);
+            else showToast('Pogoda jeszcze się wczytuje, spróbuj za chwilę', 'info');
           }}
           onOpenRadar={() => setRadarOpen(true)}
           onOpenSolar={() => setSolarOpen(true)}
@@ -457,6 +503,8 @@ export function HomeScreen() {
           onAddCity={handleAddCity}
           onRetryGps={() => void retryGps('Odświeżam pozycję GPS...')}
           onOpenSettings={() => setSettingsOpen(true)}
+          toasts={toasts}
+          onDismissToast={dismissToast}
         />
 
         <SettingsModal
@@ -468,6 +516,12 @@ export function HomeScreen() {
           weatherLoading={anyLoading}
           citiesCount={allCities.length}
           savedForecastCount={cachedCount}
+          toasts={toasts}
+          onDismissToast={dismissToast}
+          appUpdate={appUpdate}
+          canInstallUpdate={canInstallUpdate}
+          onCheckUpdate={checkUpdate}
+          onInstallUpdate={installUpdate}
         />
 
         {radarOpen ? (
@@ -501,5 +555,36 @@ const styles = StyleSheet.create({
   },
   pagerHost: {
     flex: 1,
+  },
+  updateBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginHorizontal: 14,
+    marginBottom: 6,
+    paddingVertical: 7,
+    paddingLeft: 12,
+    paddingRight: 8,
+    borderRadius: 16,
+    backgroundColor: 'rgba(37,99,235,0.24)',
+    borderWidth: 1,
+    borderColor: 'rgba(96,165,250,0.38)',
+  },
+  updateBannerText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#dbeafe',
+  },
+  updateBannerBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: '#3b82f6',
+  },
+  updateBannerBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#ffffff',
   },
 });

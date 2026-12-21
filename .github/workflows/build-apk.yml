@@ -42,18 +42,31 @@ jobs:
       - name: Generate native Android project (Expo Prebuild)
         run: npx expo prebuild --platform android --clean --no-install
 
+      - name: Restore persistent release signing key
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "Missing ANDROID_KEYSTORE_BASE64 repository secret" >&2
+            exit 1
+          fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app/pogoda-release.p12
+
       - name: Build optimized Release APK (sideload-ready)
         working-directory: android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           chmod +x gradlew
-          if [ ! -f app/debug.keystore ]; then
-            keytool -genkeypair -v -storetype PKCS12 -keystore app/debug.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=Android Debug,O=Android,C=US"
+          if [ -z "$ANDROID_KEYSTORE_PASSWORD" ]; then
+            echo "Missing ANDROID_KEYSTORE_PASSWORD repository secret" >&2
+            exit 1
           fi
           ./gradlew assembleRelease \
-            -Pandroid.injected.signing.store.file="$PWD/app/debug.keystore" \
-            -Pandroid.injected.signing.store.password=android \
-            -Pandroid.injected.signing.key.alias=androiddebugkey \
-            -Pandroid.injected.signing.key.password=android
+            -Pandroid.injected.signing.store.file="$PWD/app/pogoda-release.p12" \
+            -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias=pogoda \
+            -Pandroid.injected.signing.key.password="$ANDROID_KEYSTORE_PASSWORD"
 
       - name: Collect APK artifact
         run: |

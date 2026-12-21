@@ -5,10 +5,13 @@ import { buildWidget4x2Svg } from './widget-svg';
 
 interface PogodaWidget4x2Props {
   snapshot: WidgetSnapshot;
+  /** Real launcher slot size in dp (from WidgetInfo) so the SVG fills the whole field. */
+  width?: number;
+  height?: number;
 }
 
-export function PogodaWidget4x2({ snapshot }: PogodaWidget4x2Props) {
-  const svg = buildWidget4x2Svg(snapshot);
+export function PogodaWidget4x2({ snapshot, width, height }: PogodaWidget4x2Props) {
+  const svg = buildWidget4x2Svg(snapshot, width, height);
   return (
     <FlexWidget
       style={{

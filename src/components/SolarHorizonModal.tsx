@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, Easing, Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import type { SavedLocation } from '../lib/types';
 import {
@@ -31,6 +31,34 @@ export function SolarHorizonModal({ visible, onClose, location }: SolarHorizonMo
   const [selectedIntervalIndex, setSelectedIntervalIndex] = useState(0);
   const currentRequest = useRef<AbortController | null>(null);
   const [spin] = useState(() => new Animated.Value(0));
+  const [dragY] = useState(() => new Animated.Value(0));
+
+  // Reset the drag offset whenever the sheet is (re)opened.
+  useEffect(() => {
+    if (visible) dragY.setValue(0);
+  }, [visible, dragY]);
+
+  const dragResponder = useMemo(() => {
+    const springBack = () => {
+      Animated.spring(dragY, { toValue: 0, useNativeDriver: true, bounciness: 4, speed: 18 }).start();
+    };
+    const dismiss = () => {
+      dragY.setValue(0);
+      onClose();
+    };
+    return PanResponder.create({
+      onMoveShouldSetPanResponder: (_evt, g) => g.dy > 4 && Math.abs(g.dy) > Math.abs(g.dx),
+      onPanResponderMove: (_evt, g) => {
+        if (g.dy > 0) dragY.setValue(g.dy);
+      },
+      onPanResponderRelease: (_evt, g) => {
+        // dy counts from the pan grant, so 60 here is roughly the PWA's 75 px.
+        if (g.dy > 60 || g.vy > 0.9) dismiss();
+        else springBack();
+      },
+      onPanResponderTerminate: springBack,
+    });
+  }, [dragY, onClose]);
 
   const nowcast = forecast?.locationKey === locationKey ? forecast.data : null;
   const loading = forecast?.locationKey !== locationKey;
@@ -102,12 +130,13 @@ export function SolarHorizonModal({ visible, onClose, location }: SolarHorizonMo
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={styles.root}>
         <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Zamknij nasłonecznienie" />
-        <View style={styles.sheet} accessibilityLabel="Nasłonecznienie">
-          <View style={styles.handleZone}>
-            <View style={styles.handle} />
-          </View>
+        <Animated.View style={[styles.sheet, { transform: [{ translateY: dragY }] }]} accessibilityLabel="Nasłonecznienie">
+          <View {...dragResponder.panHandlers}>
+            <View style={styles.handleZone}>
+              <View style={styles.handle} />
+            </View>
 
-          <View style={styles.header}>
+            <View style={styles.header}>
             <View style={styles.headerLeft}>
               <LinearGradient
                 colors={['rgba(245,158,11,0.28)', 'rgba(250,204,21,0.16)']}
@@ -146,6 +175,7 @@ export function SolarHorizonModal({ visible, onClose, location }: SolarHorizonMo
                 <Icon name="x" size={18} color="#d4d4d8" strokeWidth={2.2} />
               </Pressable>
             </View>
+          </View>
           </View>
 
           <ScrollView
@@ -226,7 +256,7 @@ export function SolarHorizonModal({ visible, onClose, location }: SolarHorizonMo
               </View>
             ) : null}
           </ScrollView>
-        </View>
+        </Animated.View>
       </View>
     </Modal>
   );

@@ -1,8 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
   Keyboard,
   Modal,
+  PanResponder,
   Platform,
   Pressable,
   ScrollView,
@@ -19,6 +21,7 @@ import type { GeocodingResult, SavedLocation, WeatherResult } from '../lib/types
 import { formatForecastDateTime, getCurrentHourIndex, getDailyIndexForDate, getDateKeyFromHour } from '../lib/utils';
 import { getWeatherInfo } from '../lib/weather-codes';
 import { Icon } from './Icon';
+import { Toast, type ToastData } from './Toast';
 
 export interface CityStatus {
   loading: boolean;
@@ -38,6 +41,9 @@ interface CityModalProps {
   onAddCity: (loc: SavedLocation) => void;
   onRetryGps: () => void;
   onOpenSettings: () => void;
+  /** In-modal toast host for native, where toasts rendered on the main screen stay behind the Modal window. */
+  toasts?: ToastData[];
+  onDismissToast?: (id: string) => void;
 }
 
 function lastHourWithData(weather: WeatherResult): number {
@@ -140,11 +146,11 @@ function CityCard({
             {info?.label || (loading ? 'Ładowanie…' : 'Brak danych')}
           </Text>
           {maxT != null || minT != null ? (
-            <>
+            <View style={styles.rangeWrap}>
               <Text style={styles.sep}>•</Text>
               <Text style={styles.maxT}>↑ {maxT == null ? '—' : `${Math.round(maxT)}°`}</Text>
               <Text style={styles.minT}>↓ {minT == null ? '—' : `${Math.round(minT)}°`}</Text>
-            </>
+            </View>
           ) : null}
         </View>
 
@@ -210,6 +216,8 @@ export function CityModal({
   onAddCity,
   onRetryGps,
   onOpenSettings,
+  toasts,
+  onDismissToast,
 }: CityModalProps) {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<GeocodingResult[]>([]);
@@ -217,6 +225,40 @@ export function CityModal({
   const [searchFailed, setSearchFailed] = useState(false);
   const sheetRef = useRef<React.ComponentRef<typeof View>>(null);
   const [kbShift, setKbShift] = useState(0);
+  const [dragY] = useState(() => new Animated.Value(0));
+
+  // Reset the drag offset whenever the sheet is (re)opened.
+  useEffect(() => {
+    if (visible) dragY.setValue(0);
+  }, [visible, dragY]);
+
+  const dragResponder = useMemo(() => {
+    const springBack = () => {
+      Animated.spring(dragY, { toValue: 0, useNativeDriver: true, bounciness: 4, speed: 18 }).start();
+    };
+    const dismiss = () => {
+      dragY.setValue(0);
+      setQuery('');
+      setResults([]);
+      setSearching(false);
+      setSearchFailed(false);
+      onClose();
+    };
+    return PanResponder.create({
+      onMoveShouldSetPanResponder: (_evt, g) => g.dy > 4 && Math.abs(g.dy) > Math.abs(g.dx),
+      onPanResponderMove: (_evt, g) => {
+        if (g.dy > 0) dragY.setValue(g.dy);
+      },
+      onPanResponderRelease: (_evt, g) => {
+        // gestureState.dy counts from the moment the pan is granted (after the
+        // initial movement threshold), so 60 here corresponds to roughly the
+        // PWA's 75 px drag-to-dismiss.
+        if (g.dy > 60 || g.vy > 0.9) dismiss();
+        else springBack();
+      },
+      onPanResponderTerminate: springBack,
+    });
+  }, [dragY, onClose]);
 
   // Lift the sheet above the keyboard only when the system did not resize the window itself.
   useEffect(() => {
@@ -281,20 +323,22 @@ export function CityModal({
     <Modal visible={visible} animationType="slide" transparent onRequestClose={handleClose}>
       <View style={styles.backdrop}>
         <Pressable style={StyleSheet.absoluteFill} onPress={handleClose} accessibilityLabel="Zamknij listę miast" />
-        <View
+        <Animated.View
           ref={sheetRef}
-          style={[styles.sheet, kbShift > 0 && { transform: [{ translateY: -kbShift }] }]}
+          style={[styles.sheet, { transform: [{ translateY: kbShift > 0 ? -kbShift : dragY }] }]}
           accessibilityLabel="Lista miast"
         >
-          <Pressable onPress={handleClose} style={styles.handleZone} accessibilityLabel="Zamknij">
-            <View style={styles.handle} />
-          </Pressable>
+          <View {...dragResponder.panHandlers}>
+            <Pressable onPress={handleClose} style={styles.handleZone} accessibilityLabel="Zamknij">
+              <View style={styles.handle} />
+            </Pressable>
 
-          <View style={styles.titleRow}>
-            <Text style={styles.title}>
-              {hasSearchQuery ? 'Wyniki wyszukiwania' : `Moje lokalizacje (${cities.length})`}
-            </Text>
-            <Text style={styles.hint}>{hasSearchQuery ? 'Wybierz miasto, aby dodać' : 'Przeciągnij w dół / Cofnij'}</Text>
+            <View style={styles.titleRow}>
+              <Text style={styles.title}>
+                {hasSearchQuery ? 'Wyniki wyszukiwania' : `Moje lokalizacje (${cities.length})`}
+              </Text>
+              <Text style={styles.hint}>{hasSearchQuery ? 'Wybierz miasto, aby dodać' : 'Przeciągnij w dół / Cofnij'}</Text>
+            </View>
           </View>
 
           <ScrollView
@@ -400,7 +444,8 @@ export function CityModal({
               <Icon name="x" size={18} color="#a1a1aa" strokeWidth={2.1} />
             </Pressable>
           </View>
-        </View>
+        </Animated.View>
+        {Platform.OS !== 'web' && toasts && onDismissToast ? <Toast toasts={toasts} onDismiss={onDismissToast} /> : null}
       </View>
     </Modal>
   );
@@ -605,7 +650,13 @@ const styles = StyleSheet.create({
     minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
+  },
+  rangeWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    flexShrink: 0,
   },
   cond: {
     flexShrink: 1,

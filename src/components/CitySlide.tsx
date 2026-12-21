@@ -1,5 +1,18 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Animated, Easing, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Animated,
+  Easing,
+  LayoutChangeEvent,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  type ScrollViewInstance,
+} from 'react-native';
 import type { CommuteHours } from '../lib/cycling';
 import type { SavedLocation, WeatherResult } from '../lib/types';
 import {
@@ -118,11 +131,53 @@ export const CitySlide = React.memo(function CitySlide({
   const todayDateKey = hasWeather ? getDateKeyFromHour(weather!.hourly.time[currentIdx]) : '';
   const dailyIdx = hasWeather ? getDailyIndexForDate(weather!.daily, todayDateKey) : 0;
 
+  // Keep an opened metric bubble clear of the floating bottom dock: the tile grid sits at the
+  // bottom of the feed, so without this the bubble opens underneath the toolbar.
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const scrollYRef = useRef(0);
+  const viewportHRef = useRef(0);
+  const gridTopRef = useRef(0);
+  const DOCK_RESERVE = 92;
+  const TOP_MARGIN = 10;
+
+  const handleScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    scrollYRef.current = event.nativeEvent.contentOffset.y;
+  }, []);
+
+  const handleScrollLayout = useCallback((event: LayoutChangeEvent) => {
+    viewportHRef.current = event.nativeEvent.layout.height;
+  }, []);
+
+  const handleGridLayout = useCallback((event: LayoutChangeEvent) => {
+    gridTopRef.current = event.nativeEvent.layout.y;
+  }, []);
+
+  const handleBubbleLayout = useCallback((rect: { top: number; bottom: number }) => {
+    const viewportH = viewportHRef.current;
+    if (viewportH <= 0) return;
+    const current = scrollYRef.current;
+    const top = gridTopRef.current + rect.top;
+    const bottom = gridTopRef.current + rect.bottom;
+    const visibleTop = current + TOP_MARGIN;
+    const visibleBottom = current + viewportH - DOCK_RESERVE;
+    let target = current;
+    if (bottom > visibleBottom) target = current + (bottom - visibleBottom);
+    if (top < visibleTop) target = Math.min(target, current - (visibleTop - top));
+    target = Math.max(0, target);
+    if (Math.abs(target - current) > 2) {
+      scrollRef.current?.scrollTo({ y: target, animated: true });
+    }
+  }, []);
+
   return (
     <ScrollView
+      ref={scrollRef}
       contentContainerStyle={styles.scrollContent}
       showsVerticalScrollIndicator={false}
       overScrollMode="never"
+      onScroll={handleScroll}
+      scrollEventThrottle={16}
+      onLayout={handleScrollLayout}
       refreshControl={
         isActive ? (
           <RefreshControl refreshing={refreshing} tintColor="#60a5fa" colors={['#3b82f6']} onRefresh={onRefresh} progressBackgroundColor="#18181b" />
@@ -182,13 +237,16 @@ export const CitySlide = React.memo(function CitySlide({
             currentIdx={currentIdx}
             dailyStartIdx={dailyIdx}
           />
-          <DetailsGrid
-            hourly={weather!.hourly}
-            daily={weather!.daily}
-            currentIdx={currentIdx}
-            dailyIdx={dailyIdx}
-            utcOffsetSeconds={weather!.utc_offset_seconds}
-          />
+          <View onLayout={handleGridLayout}>
+            <DetailsGrid
+              hourly={weather!.hourly}
+              daily={weather!.daily}
+              currentIdx={currentIdx}
+              dailyIdx={dailyIdx}
+              utcOffsetSeconds={weather!.utc_offset_seconds}
+              onBubbleLayout={handleBubbleLayout}
+            />
+          </View>
         </>
       )}
     </ScrollView>

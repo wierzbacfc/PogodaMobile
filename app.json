@@ -2,7 +2,7 @@
   "expo": {
     "name": "Pogoda",
     "slug": "pogoda-mobile",
-    "version": "0.3.0",
+    "version": "0.3.2",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -12,16 +12,17 @@
     },
     "android": {
       "package": "com.wierzbacfc.pogodamobile",
-      "versionCode": 3,
+      "versionCode": 5,
       "adaptiveIcon": {
-        "backgroundColor": "#0c1424",
+        "backgroundColor": "#070d18",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "permissions": [
         "ACCESS_COARSE_LOCATION",
-        "ACCESS_FINE_LOCATION"
+        "ACCESS_FINE_LOCATION",
+        "android.permission.REQUEST_INSTALL_PACKAGES"
       ],
       "predictiveBackGestureEnabled": false
     },

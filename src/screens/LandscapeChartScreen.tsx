@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { LayoutChangeEvent, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, useWindowDimensions, LayoutChangeEvent, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Icon } from '../components/Icon';
@@ -52,6 +52,10 @@ export function LandscapeChartScreen({
   onClose,
 }: LandscapeChartScreenProps) {
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
+  const { width: windowW, height: windowH } = useWindowDimensions();
+  // When the system keeps portrait orientation (auto-rotate off, web preview or
+  // a refused landscape lock), rotate the landscape chart by 90° like the PWA.
+  const rotateForPortrait = windowW < windowH;
   const currentIdx = useMemo(
     () => getCurrentHourIndex(weather.hourly.time, weather.timezone),
     [weather.hourly.time, weather.timezone],
@@ -64,6 +68,16 @@ export function LandscapeChartScreen({
       ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {});
     };
   }, []);
+
+  // Android system Back closes the full-screen chart instead of leaving the app.
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      onClose();
+      return true;
+    });
+    return () => sub.remove();
+  }, [onClose]);
 
   // Build up to 5 full days starting at today's 00:00 (same timeline rhythm as PWA)
   const hours = useMemo(() => {
@@ -554,12 +568,15 @@ export function LandscapeChartScreen({
   const hudAnchorLeft = selected ? PAD_LEFT + selectedOffset! * COL_WIDTH - scrollX > viewportW / 2 : false;
   const selectedInfo = selected ? getWeatherInfo(selected.code, selected.isDay) : null;
   const selectedDayIdx = selected ? getDailyIndexForDate(weather.daily, selected.dayKey) : 0;
-  const dayMin = weather.daily.temperature_2m_min?.[selectedDayIdx] ?? 0;
-  const dayMax = weather.daily.temperature_2m_max?.[selectedDayIdx] ?? 0;
-  const dayDelta = Math.round(dayMax - dayMin);
+  // Match the PWA HUD: day Min/Maks come from the rounded hourly values of the selected
+  // hour's day (not from the daily summary), so Maks - Min always equals the shown delta.
+  const selectedDayTab = selected ? dayTabs.find(tab => tab.dayKey === selected.dayKey) : undefined;
+  const dayMin = selectedDayTab ? Math.round(hours[selectedDayTab.minOffset]?.temp ?? 0) : 0;
+  const dayMax = selectedDayTab ? Math.round(hours[selectedDayTab.maxOffset]?.temp ?? 0) : 0;
+  const dayDelta = dayMax - dayMin;
   const tempPos =
     selected && selected.temp !== null
-      ? Math.max(0, Math.min(100, ((selected.temp - dayMin) / Math.max(1, dayMax - dayMin)) * 100))
+      ? Math.max(0, Math.min(100, ((Math.round(selected.temp) - dayMin) / Math.max(1, dayMax - dayMin)) * 100))
       : 0;
   const sunInfo = getSunArcProgress(
     weather.daily.sunrise?.[selectedDayIdx],
@@ -578,8 +595,11 @@ export function LandscapeChartScreen({
   }, [dayTabs, visibleLeftOffset]);
   const showStickyDay = stickyDayTab ? PAD_LEFT + stickyDayTab.offset * COL_WIDTH < scrollX + 4 : false;
 
-  return (
-    <SafeAreaView style={styles.root}>
+  const chartBody = (
+    <SafeAreaView
+      style={[styles.root, rotateForPortrait && styles.rootRotated]}
+      edges={rotateForPortrait ? [] : ['top', 'bottom', 'left', 'right']}
+    >
       {/* Main Full-Bleed Scrollable Double-Panel Chart */}
       <View
         style={styles.chartWrap}
@@ -763,10 +783,10 @@ export function LandscapeChartScreen({
               </View>
               <View style={styles.hudCardRow}>
                 <Text style={styles.hudMax}>
-                  <Text style={styles.hudArrowAmber}>↑ </Text>Maks {Math.round(dayMax)}°
+                  <Text style={styles.hudArrowAmber}>↑ </Text>Maks {dayMax}°
                 </Text>
                 <Text style={styles.hudMin}>
-                  <Text style={styles.hudArrowCyan}>↓ </Text>Min {Math.round(dayMin)}°
+                  <Text style={styles.hudArrowCyan}>↓ </Text>Min {dayMin}°
                 </Text>
               </View>
               <View style={styles.spectrumTrack}>
@@ -840,14 +860,39 @@ export function LandscapeChartScreen({
       ) : null}
     </SafeAreaView>
   );
+
+  if (rotateForPortrait) {
+    return (
+      <View style={styles.rotateHost}>
+        <View style={[styles.rotateFrame, { width: windowH, height: windowW }]}>
+          {chartBody}
+        </View>
+      </View>
+    );
+  }
+  return chartBody;
 }
 
 const styles = StyleSheet.create({
+  rotateHost: {
+    flex: 1,
+    backgroundColor: '#030712',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  rotateFrame: {
+    transform: [{ rotate: '90deg' }],
+  },
   root: {
     flex: 1,
     backgroundColor: '#030712',
     paddingHorizontal: 6,
     paddingVertical: 4,
+  },
+  rootRotated: {
+    paddingHorizontal: 10,
+    paddingVertical: 8,
   },
   chartWrap: {
     flex: 1,

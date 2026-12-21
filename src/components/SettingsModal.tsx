@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import appConfig from '../../app.json';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Animated, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Icon } from './Icon';
+import { Toast, type ToastData } from './Toast';
+import type { AppUpdateState } from '../lib/use-app-update';
 
 interface SettingsModalProps {
   visible: boolean;
@@ -12,9 +13,14 @@ interface SettingsModalProps {
   weatherLoading: boolean;
   citiesCount: number;
   savedForecastCount: number;
+  /** In-modal toast host for native, where toasts rendered on the main screen stay behind the Modal window. */
+  toasts?: ToastData[];
+  onDismissToast?: (id: string) => void;
+  appUpdate: AppUpdateState;
+  canInstallUpdate: boolean;
+  onCheckUpdate: () => void;
+  onInstallUpdate: () => void;
 }
-
-const APP_VERSION = (appConfig as { expo?: { version?: string } }).expo?.version ?? '1.0.0';
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -34,8 +40,73 @@ export function SettingsModal({
   weatherLoading,
   citiesCount,
   savedForecastCount,
+  toasts,
+  onDismissToast,
+  appUpdate,
+  canInstallUpdate,
+  onCheckUpdate,
+  onInstallUpdate,
 }: SettingsModalProps) {
   const [extraOpen, setExtraOpen] = useState(false);
+  const [dragY] = useState(() => new Animated.Value(0));
+
+  const { phase, update: availableUpdate, progress, error: updateError } = appUpdate;
+  const percent = Math.round(progress * 100);
+  const updateStatus =
+    phase === 'checking'
+      ? 'Sprawdzam...'
+      : phase === 'upToDate'
+        ? 'Masz najnowszą wersję'
+        : phase === 'available' && availableUpdate
+          ? `Dostępna ${availableUpdate.version}`
+          : phase === 'downloading'
+            ? `Pobieram ${percent}%`
+            : phase === 'installerOpened'
+              ? 'Instalator otwarty'
+              : phase === 'error'
+                ? 'Błąd'
+                : 'Sprawdzane automatycznie';
+  const updateStatusColor =
+    phase === 'available'
+      ? '#93c5fd'
+      : phase === 'upToDate' || phase === 'installerOpened'
+        ? '#4ade80'
+        : phase === 'error'
+          ? '#f87171'
+          : '#a1a1aa';
+  const showCheckButton =
+    phase === 'idle' ||
+    phase === 'upToDate' ||
+    phase === 'error' ||
+    phase === 'checking' ||
+    (phase === 'available' && !canInstallUpdate);
+
+  useEffect(() => {
+    if (visible) dragY.setValue(0);
+  }, [visible, dragY]);
+
+  const dragResponder = useMemo(() => {
+    const springBack = () => {
+      Animated.spring(dragY, { toValue: 0, useNativeDriver: true, bounciness: 4, speed: 18 }).start();
+    };
+    const dismiss = () => {
+      dragY.setValue(0);
+      setExtraOpen(false);
+      onClose();
+    };
+    return PanResponder.create({
+      onMoveShouldSetPanResponder: (_evt, g) => g.dy > 4 && Math.abs(g.dy) > Math.abs(g.dx),
+      onPanResponderMove: (_evt, g) => {
+        if (g.dy > 0) dragY.setValue(g.dy);
+      },
+      onPanResponderRelease: (_evt, g) => {
+        // dy counts from the pan grant, so 60 here is roughly the PWA's 75 px.
+        if (g.dy > 60 || g.vy > 0.9) dismiss();
+        else springBack();
+      },
+      onPanResponderTerminate: springBack,
+    });
+  }, [dragY, onClose]);
 
   const handleClose = () => {
     setExtraOpen(false);
@@ -46,10 +117,12 @@ export function SettingsModal({
     <Modal visible={visible} animationType="slide" transparent onRequestClose={handleClose}>
       <View style={styles.backdrop}>
         <Pressable style={StyleSheet.absoluteFill} onPress={handleClose} accessibilityLabel="Zamknij ustawienia" />
-        <View style={styles.sheet} accessibilityLabel="Ustawienia">
-          <Pressable onPress={handleClose} style={styles.handleZone} accessibilityLabel="Zamknij">
-            <View style={styles.handle} />
-          </Pressable>
+        <Animated.View style={[styles.sheet, { transform: [{ translateY: dragY }] }]} accessibilityLabel="Ustawienia">
+          <View {...dragResponder.panHandlers}>
+            <Pressable onPress={handleClose} style={styles.handleZone} accessibilityLabel="Zamknij">
+              <View style={styles.handle} />
+            </Pressable>
+          </View>
 
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
             <View style={styles.header}>
@@ -67,13 +140,70 @@ export function SettingsModal({
             <View style={styles.card}>
               <Row label="Wersja aplikacji">
                 <View style={styles.versionPill}>
-                  <Text style={styles.versionText}>{APP_VERSION} Android</Text>
+                  <Text style={styles.versionText}>{appUpdate.currentVersion} Android</Text>
                 </View>
               </Row>
               <View style={styles.divider} />
               <Row label="Źródło prognozy">
                 <Text style={styles.rowValue}>Open-Meteo API</Text>
               </Row>
+            </View>
+
+            <View style={styles.card}>
+              <View style={styles.row}>
+                <View style={styles.rowLabelWrap}>
+                  <Icon name="download" size={13} color="#60a5fa" strokeWidth={2.2} />
+                  <Text style={styles.rowLabelStrong}>Aktualizacje</Text>
+                </View>
+                <Text style={[styles.updateStatus, { color: updateStatusColor }]}>{updateStatus}</Text>
+              </View>
+              {availableUpdate?.notes && phase !== 'error' && phase !== 'installerOpened' ? (
+                <Text style={styles.updateNotes} numberOfLines={2}>
+                  {availableUpdate.notes.replace(/\s+/g, ' ')}
+                </Text>
+              ) : null}
+              {phase === 'downloading' ? (
+                <View style={styles.progressTrack} accessibilityLabel={`Pobieram aktualizację: ${percent}%`}>
+                  <View style={[styles.progressFill, { width: `${percent}%` }]} />
+                </View>
+              ) : null}
+              {phase === 'error' && updateError ? <Text style={styles.updateError}>{updateError}</Text> : null}
+              {phase === 'installerOpened' ? (
+                <Text style={styles.updateHint}>
+                  Dokończ instalację w otwartym oknie Androida. Gdy system zapyta o zgodę na instalowanie aplikacji
+                  z tego źródła, włącz ją dla Pogody.
+                </Text>
+              ) : null}
+              {phase === 'available' && availableUpdate && canInstallUpdate ? (
+                <Pressable
+                  onPress={onInstallUpdate}
+                  style={({ pressed }) => [styles.primaryBtn, pressed && { opacity: 0.85 }]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Pobierz i zainstaluj wersję ${availableUpdate.version}`}
+                >
+                  <Icon name="download" size={14} color="#93c5fd" strokeWidth={2.2} />
+                  <Text style={styles.primaryBtnText}>Pobierz i zainstaluj {availableUpdate.version}</Text>
+                </Pressable>
+              ) : null}
+              {phase === 'available' && availableUpdate && !canInstallUpdate ? (
+                <Text style={styles.updateHint}>
+                  Nowa wersja jest gotowa. Aktualizacja instaluje się w aplikacji na telefonie z Androidem.
+                </Text>
+              ) : null}
+              {showCheckButton ? (
+                <Pressable
+                  onPress={onCheckUpdate}
+                  disabled={phase === 'checking'}
+                  style={({ pressed }) => [styles.updateCheckBtn, pressed && { opacity: 0.8 }]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Sprawdź aktualizacje"
+                >
+                  <Icon name="refresh-cw" size={13} color="#d4d4d8" strokeWidth={2.2} />
+                  <Text style={styles.updateCheckText}>
+                    {phase === 'checking' ? 'Sprawdzam aktualizacje...' : 'Sprawdź aktualizacje'}
+                  </Text>
+                </Pressable>
+              ) : null}
             </View>
 
             <View style={styles.card}>
@@ -132,7 +262,8 @@ export function SettingsModal({
               </Pressable>
             </View>
           </ScrollView>
-        </View>
+        </Animated.View>
+        {Platform.OS !== 'web' && toasts && onDismissToast ? <Toast toasts={toasts} onDismiss={onDismissToast} /> : null}
       </View>
     </Modal>
   );
@@ -267,6 +398,52 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '600',
     color: '#60a5fa',
+  },
+  updateStatus: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  updateNotes: {
+    fontSize: 11,
+    lineHeight: 16,
+    color: '#a1a1aa',
+  },
+  progressTrack: {
+    height: 6,
+    borderRadius: 3,
+    overflow: 'hidden',
+    backgroundColor: 'rgba(255,255,255,0.08)',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: 3,
+    backgroundColor: '#60a5fa',
+  },
+  updateError: {
+    fontSize: 11,
+    lineHeight: 16,
+    color: '#fca5a5',
+  },
+  updateHint: {
+    fontSize: 11,
+    lineHeight: 16,
+    color: '#a1a1aa',
+  },
+  updateCheckBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 9,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255,255,255,0.04)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.10)',
+  },
+  updateCheckText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#d4d4d8',
   },
   divider: {
     height: 1,

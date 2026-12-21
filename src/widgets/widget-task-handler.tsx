@@ -10,11 +10,11 @@ import { PogodaWidget4x2 } from './PogodaWidget4x2';
 export const WIDGET_1X1_NAME = 'PogodaLiveIcon';
 export const WIDGET_4X2_NAME = 'PogodaChart';
 
-function renderWidgetByName(name: string, snapshot: WidgetSnapshot) {
+function renderWidgetByName(name: string, snapshot: WidgetSnapshot, width?: number, height?: number) {
   if (name === WIDGET_1X1_NAME) {
-    return <PogodaWidget1x1 snapshot={snapshot} />;
+    return <PogodaWidget1x1 snapshot={snapshot} width={width} height={height} />;
   }
-  return <PogodaWidget4x2 snapshot={snapshot} />;
+  return <PogodaWidget4x2 snapshot={snapshot} width={width} height={height} />;
 }
 
 export async function widgetTaskHandler(props: WidgetTaskHandlerProps) {
@@ -25,7 +25,7 @@ export async function widgetTaskHandler(props: WidgetTaskHandlerProps) {
   }
 
   const snapshot = await refreshWidgetSnapshotFromGps();
-  renderWidget(renderWidgetByName(widgetInfo.widgetName, snapshot));
+  renderWidget(renderWidgetByName(widgetInfo.widgetName, snapshot, widgetInfo.width, widgetInfo.height));
 }
 
 /**
@@ -37,11 +37,15 @@ export async function syncAndroidWidgets(snapshot: WidgetSnapshot): Promise<void
     await Promise.allSettled([
       requestWidgetUpdate({
         widgetName: WIDGET_1X1_NAME,
-        renderWidget: () => <PogodaWidget1x1 snapshot={snapshot} />,
+        renderWidget: (info) => (
+          <PogodaWidget1x1 snapshot={snapshot} width={info.width} height={info.height} />
+        ),
       }),
       requestWidgetUpdate({
         widgetName: WIDGET_4X2_NAME,
-        renderWidget: () => <PogodaWidget4x2 snapshot={snapshot} />,
+        renderWidget: (info) => (
+          <PogodaWidget4x2 snapshot={snapshot} width={info.width} height={info.height} />
+        ),
       }),
     ]);
   } catch {

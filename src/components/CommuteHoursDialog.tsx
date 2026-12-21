@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { CommuteHours } from '../lib/cycling';
 
 const HOUR_OPTIONS = Array.from({ length: 24 }, (_, hour) => `${String(hour).padStart(2, '0')}:00`);
+const OPTION_HEIGHT = 36;
 
 interface CommuteHoursDialogProps {
   initialHours: CommuteHours;
@@ -17,6 +18,7 @@ export function CommuteHoursDialog({ initialHours, onSave, onClose }: CommuteHou
   const [departure, setDeparture] = useState(initialHours.departure);
   const [returnTime, setReturnTime] = useState(initialHours.return);
   const [openField, setOpenField] = useState<'departure' | 'return' | null>(null);
+  const optionsRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
   const renderField = (
     field: 'departure' | 'return',
@@ -25,6 +27,9 @@ export function CommuteHoursDialog({ initialHours, onSave, onClose }: CommuteHou
     onPick: (v: string) => void,
   ) => {
     const open = openField === field;
+    const selectedIdx = Math.max(0, HOUR_OPTIONS.indexOf(value));
+    // Show the currently selected hour near the top of the list instead of 00:00.
+    const initialListY = Math.max(0, selectedIdx * OPTION_HEIGHT - OPTION_HEIGHT * 2);
     return (
       <View style={styles.field}>
         <Text style={styles.fieldLabel}>{label}</Text>
@@ -37,7 +42,14 @@ export function CommuteHoursDialog({ initialHours, onSave, onClose }: CommuteHou
           <Text style={styles.selectText}>{value}</Text>
         </Pressable>
         {open ? (
-          <ScrollView style={styles.optionsList} nestedScrollEnabled keyboardShouldPersistTaps="handled">
+          <ScrollView
+            ref={optionsRef}
+            style={styles.optionsList}
+            contentOffset={{ x: 0, y: initialListY }}
+            onContentSizeChange={() => optionsRef.current?.scrollTo({ y: initialListY, animated: false })}
+            nestedScrollEnabled
+            keyboardShouldPersistTaps="handled"
+          >
             {HOUR_OPTIONS.map(option => {
               const selected = option === value;
               return (
@@ -152,9 +164,10 @@ const styles = StyleSheet.create({
     backgroundColor: '#18181b',
   },
   optionRow: {
-    paddingVertical: 9,
+    height: OPTION_HEIGHT,
     paddingHorizontal: 10,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   optionRowSelected: {
     backgroundColor: 'rgba(52,211,153,0.18)',

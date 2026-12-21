@@ -23,6 +23,8 @@ interface DetailsGridProps {
   currentIdx: number;
   dailyIdx: number;
   utcOffsetSeconds: number;
+  /** Called with the opened bubble's vertical span relative to the grid root. */
+  onBubbleLayout?: (rect: { top: number; bottom: number }) => void;
 }
 
 const ACCENTS: Record<MetricType, { color: string; border: string; badgeBg: string }> = {
@@ -122,6 +124,7 @@ export function DetailsGrid({
   currentIdx,
   dailyIdx,
   utcOffsetSeconds,
+  onBubbleLayout,
 }: DetailsGridProps) {
   const [selected, setSelected] = useState<MetricType | null>(null);
   const { width: windowWidth } = useWindowDimensions();
@@ -318,7 +321,13 @@ export function DetailsGrid({
 
     const isLeft = type === 'sun' || type === 'cloudiness' || type === 'uv';
     return (
-      <View style={styles.bubbleWrap}>
+      <View
+        style={styles.bubbleWrap}
+        onLayout={event => {
+          const { y, height } = event.nativeEvent.layout;
+          onBubbleLayout?.({ top: y, bottom: y + height });
+        }}
+      >
         <View style={[styles.bubblePointer, { left: isLeft ? '25%' : '75%' }]} />
         <View style={styles.bubble}>
           <View style={styles.bubbleHead}>
@@ -333,7 +342,7 @@ export function DetailsGrid({
                 </Text>
               </View>
             </View>
-            <Pressable onPress={() => setSelected(null)} style={styles.bubbleClose} accessibilityLabel="Zamknij dymek">
+            <Pressable onPress={() => setSelected(null)} style={styles.bubbleClose} hitSlop={8} accessibilityLabel="Zamknij dymek">
               <Icon name="x" size={13} color="#d4d4d8" strokeWidth={2.4} />
             </Pressable>
           </View>

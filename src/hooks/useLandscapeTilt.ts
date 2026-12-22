@@ -11,11 +11,12 @@ export interface LandscapeTiltState {
 
 type TiltListener = (landscape: boolean, rotation: 90 | -90 | 0) => void;
 
-const ENTER_DEG = 52;
-const EXIT_DEG = 34;
-const MAX_ENTER_DEG = 128;
-const UPSIDE_DOWN_DEG = 145;
-const SMOOTHING = 0.28;
+const ENTER_DEG = 40;
+const EXIT_DEG = 24;
+const MAX_ENTER_DEG = 130;
+const UPSIDE_DOWN_DEG = 148;
+const SMOOTHING = 0.6;
+const SENSOR_INTERVAL_MS = 33;
 
 /**
  * Detects a physical sideways tilt from the accelerometer without rotating the
@@ -69,7 +70,7 @@ export function useLandscapeTilt(onChange?: TiltListener): LandscapeTiltState {
       const absRoll = Math.abs(roll);
       if (!landscape) {
         if (absRoll >= ENTER_DEG && absRoll <= MAX_ENTER_DEG) {
-          // Require two consecutive samples (~120 ms) so a single noisy
+          // Require two consecutive samples (~60 ms) so a single noisy
           // accelerometer spike cannot pop the chart open.
           confirmCount += 1;
           if (confirmCount >= 2) {
@@ -92,7 +93,71 @@ export function useLandscapeTilt(onChange?: TiltListener): LandscapeTiltState {
     };
 
     if (Platform.OS === 'web') {
-      if (typeof window === 'undefined' || typeof DeviceMotionEvent === 'undefined') return;
+      if (typeof window === 'undefined') return;
+
+      // Over plain HTTP (the LAN preview on a phone) browsers hide DeviceMotionEvent,
+      // so the tilt sensor cannot be read at all. Fall back to viewport orientation:
+      // when a phone turns sideways, the page becomes wider than tall.
+      if (typeof DeviceMotionEvent === 'undefined') {
+        let exitTimer: ReturnType<typeof setTimeout> | null = null;
+        let firstCheck: ReturnType<typeof setTimeout> | undefined;
+        let secondCheck: ReturnType<typeof setTimeout> | undefined;
+
+        const isPhoneLandscape = () => {
+          if (typeof window.matchMedia !== 'function') return false;
+          const screenMin = Math.min(window.screen?.width ?? 0, window.screen?.height ?? 0);
+          const coarse = window.matchMedia('(any-pointer: coarse)').matches;
+          return coarse && screenMin > 0 && screenMin < 600 && window.innerWidth > window.innerHeight;
+        };
+
+        const update = () => {
+          if (isPhoneLandscape()) {
+            if (exitTimer) {
+              clearTimeout(exitTimer);
+              exitTimer = null;
+            }
+            // The viewport is already landscape, so the chart needs no extra rotation.
+            publish(true, 90);
+          } else if (!exitTimer) {
+            // Short debounce so the browser settling after a turn does not close the chart.
+            exitTimer = setTimeout(() => {
+              exitTimer = null;
+              if (!isPhoneLandscape()) publish(false, 0);
+            }, 120);
+          }
+        };
+
+        const handleOrientation = () => {
+          update();
+          if (firstCheck) clearTimeout(firstCheck);
+          if (secondCheck) clearTimeout(secondCheck);
+          firstCheck = setTimeout(update, 60);
+          secondCheck = setTimeout(update, 200);
+        };
+
+        update();
+        window.addEventListener('resize', handleOrientation);
+        window.addEventListener('orientationchange', handleOrientation);
+        const screenOrientation = window.screen?.orientation;
+        screenOrientation?.addEventListener?.('change', handleOrientation);
+        let mql: MediaQueryList | null = null;
+        try {
+          mql = window.matchMedia('(orientation: landscape)');
+          mql.addEventListener?.('change', handleOrientation);
+        } catch {
+          // matchMedia unavailable: resize/orientationchange are enough.
+        }
+        return () => {
+          if (exitTimer) clearTimeout(exitTimer);
+          if (firstCheck) clearTimeout(firstCheck);
+          if (secondCheck) clearTimeout(secondCheck);
+          window.removeEventListener('resize', handleOrientation);
+          window.removeEventListener('orientationchange', handleOrientation);
+          screenOrientation?.removeEventListener?.('change', handleOrientation);
+          mql?.removeEventListener?.('change', handleOrientation);
+        };
+      }
+
       window.addEventListener('devicemotion', onWebMotion);
       return () => window.removeEventListener('devicemotion', onWebMotion);
     }
@@ -101,7 +166,7 @@ export function useLandscapeTilt(onChange?: TiltListener): LandscapeTiltState {
       try {
         const available = await Accelerometer.isAvailableAsync();
         if (!available || cancelled) return;
-        Accelerometer.setUpdateInterval(60);
+        Accelerometer.setUpdateInterval(SENSOR_INTERVAL_MS);
         subscription = Accelerometer.addListener(onReading);
       } catch {
         // Sensor unavailable: the chart button still works as a manual fallback.

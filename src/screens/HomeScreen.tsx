@@ -54,6 +54,7 @@ import { LandscapeChartScreen } from './LandscapeChartScreen';
 
 const CACHE_TTL = 600_000; // 10 minutes, same as the PWA
 const FOREGROUND_REFRESH_AFTER = 300_000; // 5 minutes
+const BACKGROUND_REFRESH_GAP_MS = 200; // pause between quiet city updates
 
 type Outcome = 'updated' | 'cached' | 'failed';
 type CityState = CityStatus & { weather?: WeatherResult };
@@ -90,6 +91,9 @@ export function HomeScreen() {
     suppressed: false,
   });
   const [chartAnim] = useState(() => new Animated.Value(0));
+  // The heavy chart is rendered once in the background (hidden) so that a tilt
+  // only has to fade it in instead of building it from scratch.
+  const [chartPrimed, setChartPrimed] = useState(false);
   const { toasts, showToast, dismissToast } = useToast();
   const {
     state: appUpdate,
@@ -107,6 +111,7 @@ export function HomeScreen() {
   useEffect(() => {
     activeIndexRef.current = safeIndex;
   }, [safeIndex]);
+  const activeKeyRef = useRef(activeKey);
   const lastRefreshRef = useRef(0);
   const inflight = useRef(new Map<string, Promise<Outcome>>());
 
@@ -119,7 +124,7 @@ export function HomeScreen() {
   }, []);
 
   const fetchForCity = useCallback(
-    (loc: SavedLocation, force = false): Promise<Outcome> => {
+    (loc: SavedLocation, force = false, silent = false): Promise<Outcome> => {
       const key = cityKey(loc);
       const coordKey = makeLocationKey(loc.latitude, loc.longitude);
       const requestKey = `${key}|${coordKey}`;
@@ -137,7 +142,8 @@ export function HomeScreen() {
         const cached = await loadCachedWeather(coordKey);
         const isFresh = !!cached && Date.now() - cached.meta.fetchedAt < CACHE_TTL;
         if (cached) {
-          patchCity(key, { weather: cached, failed: false, loading: !(isFresh && !force) });
+          // Silent background updates keep showing cached data without a spinner.
+          patchCity(key, { weather: cached, failed: false, loading: !(isFresh && !force) && !silent });
         } else {
           patchCity(key, { weather: undefined, loading: true, failed: false });
         }
@@ -169,6 +175,51 @@ export function HomeScreen() {
     async (cities: SavedLocation[], force: boolean) => {
       lastRefreshRef.current = Date.now();
       return Promise.all(cities.map(c => fetchForCity(c, force)));
+    },
+    [fetchForCity],
+  );
+
+  /** Puts cached weather on screen for a city without touching the network. */
+  const hydrateCityFromCache = useCallback(async (loc: SavedLocation) => {
+    const key = cityKey(loc);
+    const coordKey = makeLocationKey(loc.latitude, loc.longitude);
+    const cached = await loadCachedWeather(coordKey);
+    if (!cached) return;
+    setStates(prev => {
+      const cur = prev[key];
+      if (cur?.weather && cur.weather.meta.fetchedAt >= cached.meta.fetchedAt) return prev;
+      const base: CityState = cur ?? { loading: false, failed: false };
+      return { ...prev, [key]: { ...base, weather: cached, failed: false } };
+    });
+  }, []);
+
+  // Quiet background refresh: one city at a time, active city first, no spinners over
+  // cached data. Newer schedules simply replace the pending queue.
+  const bgQueueRef = useRef<SavedLocation[]>([]);
+  const bgRunningRef = useRef(false);
+  const scheduleBackgroundRefresh = useCallback(
+    (cities: SavedLocation[]) => {
+      lastRefreshRef.current = Date.now();
+      const currentKey = activeKeyRef.current;
+      bgQueueRef.current = [
+        ...cities.filter(c => cityKey(c) === currentKey),
+        ...cities.filter(c => cityKey(c) !== currentKey),
+      ];
+      if (bgRunningRef.current) return;
+      bgRunningRef.current = true;
+      void (async () => {
+        try {
+          while (bgQueueRef.current.length > 0) {
+            const loc = bgQueueRef.current.shift()!;
+            await fetchForCity(loc, false, true);
+            if (bgQueueRef.current.length > 0) {
+              await new Promise<void>(resolve => setTimeout(resolve, BACKGROUND_REFRESH_GAP_MS));
+            }
+          }
+        } finally {
+          bgRunningRef.current = false;
+        }
+      })();
     },
     [fetchForCity],
   );
@@ -271,24 +322,37 @@ export function HomeScreen() {
     })();
   }, [refreshGpsLocation]);
 
-  // Fetch weather for every city whenever the list (or GPS position) changes.
+  // Show cached weather for every city straight away, then refresh stale cities
+  // quietly in the background (active city first) so swiping sideways stays smooth.
   const citiesSignature = allCities.map(c => `${cityKey(c)}:${c.latitude}:${c.longitude}`).join('|');
   useEffect(() => {
     if (!ready) return;
-    void refreshCities(allCities, false);
+    void Promise.all(allCities.map(c => hydrateCityFromCache(c)));
+    scheduleBackgroundRefresh(allCities);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, citiesSignature]);
+
+  // While the quiet refresh runs, the city the user swipes to goes to the front.
+  useEffect(() => {
+    activeKeyRef.current = activeKey;
+    const pending = bgQueueRef.current;
+    const idx = pending.findIndex(c => cityKey(c) === activeKey);
+    if (idx > 0) {
+      const [next] = pending.splice(idx, 1);
+      pending.unshift(next);
+    }
+  }, [activeKey]);
 
   // Refresh when the app returns to the foreground after a while.
   useEffect(() => {
     if (!ready) return;
     const sub = AppState.addEventListener('change', state => {
       if (state === 'active' && Date.now() - lastRefreshRef.current > FOREGROUND_REFRESH_AFTER) {
-        void refreshCities(allCities, false);
+        scheduleBackgroundRefresh(allCities);
       }
     });
     return () => sub.remove();
-  }, [ready, allCities, refreshCities]);
+  }, [ready, allCities, scheduleBackgroundRefresh]);
 
   // Remember the last open city.
   useEffect(() => {
@@ -360,12 +424,19 @@ export function HomeScreen() {
 
   const { landscape: tiltLandscape, rotation: tiltRotation } = useLandscapeTilt(handleTiltChange);
 
+  const hasActiveWeather = !!activeWeather;
+  useEffect(() => {
+    if (!hasActiveWeather || chartPrimed) return;
+    const timer = setTimeout(() => setChartPrimed(true), 1200);
+    return () => clearTimeout(timer);
+  }, [hasActiveWeather, chartPrimed]);
+
   useEffect(() => {
     if (chartVisible) {
       chartAnim.stopAnimation();
       Animated.timing(chartAnim, {
         toValue: 1,
-        duration: 300,
+        duration: 180,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }).start();
@@ -375,7 +446,7 @@ export function HomeScreen() {
     chartAnim.stopAnimation();
     Animated.timing(chartAnim, {
       toValue: 0,
-      duration: 220,
+      duration: 160,
       easing: Easing.in(Easing.cubic),
       useNativeDriver: true,
     }).start(({ finished }) => {
@@ -632,7 +703,7 @@ export function HomeScreen() {
         ) : null}
       </SafeAreaView>
     </WeatherBackground>
-      {(chart.mounted || chartVisible) && activeWeather ? (
+      {(chartPrimed || chart.mounted || chartVisible) && activeWeather ? (
         <Animated.View
           style={[
             styles.chartOverlay,
@@ -645,12 +716,15 @@ export function HomeScreen() {
             },
           ]}
           pointerEvents={chartVisible ? 'auto' : 'none'}
+          importantForAccessibility={chartVisible ? 'auto' : 'no-hide-descendants'}
+          accessibilityElementsHidden={!chartVisible}
         >
           <LandscapeChartScreen
             location={activeLocation}
             weather={activeWeather}
             initialHourIso={chart.hour ?? undefined}
             rotationDeg={chart.rotation}
+            active={chartVisible}
             onClose={closeLandscapeChart}
           />
         </Animated.View>

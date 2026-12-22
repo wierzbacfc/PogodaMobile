@@ -32,6 +32,8 @@ interface LandscapeChartScreenProps {
   weather: WeatherResult;
   initialHourIso?: string;
   rotationDeg?: 90 | -90;
+  /** False while the chart is pre-rendered off screen, waiting for a tilt. */
+  active?: boolean;
   onClose: () => void;
 }
 
@@ -50,6 +52,7 @@ export function LandscapeChartScreen({
   weather,
   initialHourIso,
   rotationDeg = 90,
+  active = true,
   onClose,
 }: LandscapeChartScreenProps) {
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
@@ -64,13 +67,13 @@ export function LandscapeChartScreen({
 
   // Android system Back closes the full-screen chart instead of leaving the app.
   useEffect(() => {
-    if (Platform.OS !== 'android') return;
+    if (Platform.OS !== 'android' || !active) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       onClose();
       return true;
     });
     return () => sub.remove();
-  }, [onClose]);
+  }, [onClose, active]);
 
   // Build up to 5 full days starting at today's 00:00 (same timeline rhythm as PWA)
   const hours = useMemo(() => {
@@ -167,17 +170,30 @@ export function LandscapeChartScreen({
   const [chartH, setChartH] = useState(340);
 
   // Auto-scroll so "Teraz" (or the tapped hour) sits near the middle-left, showing morning + evening
+  // The chart stays mounted (hidden) so opening it on tilt is instant; every
+  // activation re-applies the selected hour and scroll position.
   const didInitialScroll = useRef(false);
+  const [prevActive, setPrevActive] = useState(active);
+  if (prevActive !== active) {
+    setPrevActive(active);
+    if (active) {
+      setSelectedOffset(initialSelectedOffset);
+      setDayMenuOpen(false);
+    }
+  }
   useEffect(() => {
-    if (didInitialScroll.current || !hours.length || viewportW < 200) return;
+    if (!active) didInitialScroll.current = false;
+  }, [active]);
+  useEffect(() => {
+    if (!active || didInitialScroll.current || !hours.length || viewportW < 200) return;
     const anchor = initialSelectedOffset ?? nowOffset;
     const targetX = Math.max(0, PAD_LEFT + anchor * COL_WIDTH - viewportW * 0.44);
     const timer = setTimeout(() => {
       scrollRef.current?.scrollTo({ x: targetX, y: 0, animated: false });
       didInitialScroll.current = true;
-    }, 50);
+    }, 0);
     return () => clearTimeout(timer);
-  }, [hours.length, initialSelectedOffset, nowOffset, viewportW]);
+  }, [active, hours.length, initialSelectedOffset, nowOffset, viewportW]);
 
   const timelineH = TIMELINE_H;
   const usableH = Math.max(210, chartH - timelineH - PANEL_GAP);

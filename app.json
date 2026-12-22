@@ -2,7 +2,7 @@
   "expo": {
     "name": "Pogoda",
     "slug": "pogoda-mobile",
-    "version": "0.3.4",
+    "version": "0.3.5",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -12,7 +12,7 @@
     },
     "android": {
       "package": "com.wierzbacfc.pogodamobile",
-      "versionCode": 7,
+      "versionCode": 8,
       "adaptiveIcon": {
         "backgroundColor": "#070d18",
         "foregroundImage": "./assets/android-icon-foreground.png",

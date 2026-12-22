@@ -225,7 +225,7 @@ function FogBand({ top, height, delay, reverse }: { top: string; height: number;
   );
 }
 
-function BackgroundEffects({ effectType }: { effectType: EffectType }) {
+const BackgroundEffects = React.memo(function BackgroundEffects({ effectType }: { effectType: EffectType }) {
   if (effectType === 'rain' || effectType === 'storm') {
     const count = effectType === 'storm' ? 22 : 20;
     return (
@@ -323,7 +323,7 @@ function BackgroundEffects({ effectType }: { effectType: EffectType }) {
     );
   }
   return null;
-}
+});
 
 const CLOUD_LAYERS_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 390 844" preserveAspectRatio="none">
   <defs>
@@ -343,19 +343,27 @@ export function WeatherBackground({ weatherCode, isDay, children }: WeatherBackg
   const effectType = getEffectType(weatherCode, isDay);
   const bgSvg = useMemo(() => buildBackgroundSvg(kind), [kind]);
 
+  // Keep the SVG layers as the same elements while the weather kind stays the same so
+  // unrelated state updates (quiet city refreshes, pager index) skip re-parsing them.
+  const svgLayers = useMemo(
+    () => (
+      <>
+        <View style={StyleSheet.absoluteFill} pointerEvents="none">
+          <UniversalSvg xml={bgSvg} width="100%" height="100%" resizeMode="stretch" />
+        </View>
+        {CLOUD_EFFECTS.includes(effectType) ? (
+          <View style={StyleSheet.absoluteFill} pointerEvents="none">
+            <UniversalSvg xml={CLOUD_LAYERS_SVG} width="100%" height="100%" resizeMode="stretch" />
+          </View>
+        ) : null}
+      </>
+    ),
+    [bgSvg, effectType],
+  );
+
   return (
     <View style={styles.container}>
-      {/* Deep weather gradient with radial solar / lunar / storm glows */}
-      <View style={StyleSheet.absoluteFill} pointerEvents="none">
-        <UniversalSvg xml={bgSvg} width="100%" height="100%" resizeMode="stretch" />
-      </View>
-
-      {/* Soft cloud parallax layers (radial gradients, same as the PWA) */}
-      {CLOUD_EFFECTS.includes(effectType) ? (
-        <View style={StyleSheet.absoluteFill} pointerEvents="none">
-          <UniversalSvg xml={CLOUD_LAYERS_SVG} width="100%" height="100%" resizeMode="stretch" />
-        </View>
-      ) : null}
+      {svgLayers}
 
       {/* Soft ambient particles */}
       <BackgroundEffects effectType={effectType} />

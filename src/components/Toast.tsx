@@ -85,11 +85,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(39,39,42,0.94)',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.10)',
-    shadowColor: '#000000',
-    shadowOpacity: 0.4,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 10,
+    boxShadow: '0px 4px 10px rgba(0, 0, 0, 0.4)',
   },
   message: {
     flex: 1,

@@ -286,11 +286,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderColor: 'rgba(255,255,255,0.15)',
     paddingTop: 4,
-    shadowColor: '#000000',
-    shadowOpacity: 0.8,
-    shadowRadius: 24,
-    shadowOffset: { width: 0, height: -10 },
-    elevation: 24,
+    boxShadow: '0px -10px 24px rgba(0, 0, 0, 0.8)',
   },
   handleZone: {
     alignSelf: 'center',

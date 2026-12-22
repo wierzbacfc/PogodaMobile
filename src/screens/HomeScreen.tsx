@@ -55,6 +55,10 @@ import { LandscapeChartScreen } from './LandscapeChartScreen';
 const CACHE_TTL = 600_000; // 10 minutes, same as the PWA
 const FOREGROUND_REFRESH_AFTER = 300_000; // 5 minutes
 const BACKGROUND_REFRESH_GAP_MS = 200; // pause between quiet city updates
+const CHART_PRIME_DELAY_MS = 1000; // rebuild the hidden chart only after a swipe settles
+const PRELOAD_IDLE_MS = 350; // pre-mount neighboring city slides while the pager is idle
+
+const MemoLandscapeChartScreen = React.memo(LandscapeChartScreen);
 
 type Outcome = 'updated' | 'cached' | 'failed';
 type CityState = CityStatus & { weather?: WeatherResult };
@@ -65,6 +69,11 @@ interface ChartState {
   mounted: boolean;
   rotation: 90 | -90;
   suppressed: boolean;
+}
+interface PreparedChart {
+  key: string;
+  location: SavedLocation;
+  weather: WeatherResult;
 }
 
 export function HomeScreen() {
@@ -91,9 +100,23 @@ export function HomeScreen() {
     suppressed: false,
   });
   const [chartAnim] = useState(() => new Animated.Value(0));
-  // The heavy chart is rendered once in the background (hidden) so that a tilt
-  // only has to fade it in instead of building it from scratch.
-  const [chartPrimed, setChartPrimed] = useState(false);
+  // The heavy chart is built hidden in the background so a tilt only has to fade
+  // it in. It follows the open city only while the pager is idle, never mid-swipe.
+  const [preparedChart, setPreparedChart] = useState<PreparedChart | null>(null);
+  const preparedChartRef = useRef<PreparedChart | null>(null);
+  const chartRef = useRef(chart);
+  const prepareChart = useCallback((key: string, location: SavedLocation, weather: WeatherResult) => {
+    const prev = preparedChartRef.current;
+    if (prev && prev.key === key && prev.location === location && prev.weather === weather) return;
+    const next: PreparedChart = { key, location, weather };
+    preparedChartRef.current = next;
+    setPreparedChart(next);
+  }, []);
+  const pagerDraggingRef = useRef(false);
+  const pagerReleaseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (pagerReleaseTimerRef.current) clearTimeout(pagerReleaseTimerRef.current);
+  }, []);
   const { toasts, showToast, dismissToast } = useToast();
   const {
     state: appUpdate,
@@ -107,19 +130,42 @@ export function HomeScreen() {
   const activeLocation = allCities[safeIndex] ?? gpsLocation;
   const activeKey = cityKey(activeLocation);
 
+  const locationMap = useMemo(() => {
+    const map: Record<string, SavedLocation> = {};
+    for (const city of allCities) map[cityKey(city)] = city;
+    return map;
+  }, [allCities]);
+
+  const activeLocationRef = useRef(activeLocation);
   const activeIndexRef = useRef(safeIndex);
-  useEffect(() => {
-    activeIndexRef.current = safeIndex;
-  }, [safeIndex]);
   const activeKeyRef = useRef(activeKey);
+  const locationMapRef = useRef(locationMap);
+  const activeWeatherRef = useRef<WeatherResult | undefined>(undefined);
+  const weatherMapRef = useRef<Record<string, WeatherResult | undefined>>({});
+  const tiltRotationRef = useRef<90 | -90 | 0>(0);
+  const tiltLandscapeRef = useRef(false);
   const lastRefreshRef = useRef(0);
   const inflight = useRef(new Map<string, Promise<Outcome>>());
+
+  useEffect(() => {
+    activeLocationRef.current = activeLocation;
+    activeIndexRef.current = safeIndex;
+    activeKeyRef.current = activeKey;
+    locationMapRef.current = locationMap;
+  }, [activeLocation, safeIndex, activeKey, locationMap]);
+  useEffect(() => {
+    chartRef.current = chart;
+  }, [chart]);
 
   // ---------- Weather state per city ----------
   const patchCity = useCallback((key: string, patch: Partial<CityState>) => {
     setStates(prev => {
       const base: CityState = prev[key] ?? { loading: false, failed: false };
-      return { ...prev, [key]: { ...base, ...patch } };
+      const next = { ...base, ...patch };
+      if (base.loading === next.loading && base.failed === next.failed && base.weather === next.weather) {
+        return prev;
+      }
+      return { ...prev, [key]: next };
     });
   }, []);
 
@@ -386,6 +432,10 @@ export function HomeScreen() {
   }, [allCities, states]);
 
   const activeWeather = weatherMap[activeKey];
+  useEffect(() => {
+    weatherMapRef.current = weatherMap;
+    activeWeatherRef.current = activeWeather;
+  }, [weatherMap, activeWeather]);
   const currentIdx = activeWeather ? getCurrentHourIndex(activeWeather.hourly.time, activeWeather.timezone) : -1;
   const weatherCode = activeWeather && currentIdx >= 0 ? activeWeather.hourly.weathercode[currentIdx] : 2;
   const isDay = activeWeather && currentIdx >= 0 ? activeWeather.hourly.is_day[currentIdx] === 1 : true;
@@ -393,7 +443,7 @@ export function HomeScreen() {
   const anyLoading = Object.values(statusMap).some(s => s?.loading);
 
   // ---------- Landscape chart overlay + tilt switching ----------
-  const chartVisible = chart.hour !== undefined && !!activeWeather;
+  const chartVisible = chart.hour !== undefined && !!preparedChart;
 
   const handleTiltChange = useCallback(
     (isLandscape: boolean, rotation: 90 | -90 | 0) => {
@@ -406,7 +456,10 @@ export function HomeScreen() {
         });
         return;
       }
-      if (!activeWeather) return;
+      const weather = activeWeatherRef.current;
+      const current = chartRef.current;
+      if (!weather || current.suppressed || current.hour !== undefined) return;
+      prepareChart(activeKeyRef.current, activeLocationRef.current, weather);
       setChart(prev => {
         if (prev.suppressed || prev.hour !== undefined) return prev;
         return {
@@ -419,17 +472,45 @@ export function HomeScreen() {
         };
       });
     },
-    [activeWeather],
+    [prepareChart],
   );
 
   const { landscape: tiltLandscape, rotation: tiltRotation } = useLandscapeTilt(handleTiltChange);
-
-  const hasActiveWeather = !!activeWeather;
   useEffect(() => {
-    if (!hasActiveWeather || chartPrimed) return;
-    const timer = setTimeout(() => setChartPrimed(true), 1200);
-    return () => clearTimeout(timer);
-  }, [hasActiveWeather, chartPrimed]);
+    tiltRotationRef.current = tiltRotation;
+    tiltLandscapeRef.current = tiltLandscape;
+  }, [tiltRotation, tiltLandscape]);
+
+  // While the chart is open, keep its data in sync with the open city.
+  useEffect(() => {
+    if (!chartVisible || !activeWeather) return;
+    prepareChart(activeKey, activeLocation, activeWeather);
+  }, [chartVisible, activeKey, activeLocation, activeWeather, prepareChart]);
+
+  // Pre-build the chart for the open city only while the pager is idle, so swiping
+  // to another city never rebuilds (or reparses) the heavy SVG chart mid-gesture.
+  useEffect(() => {
+    if (!activeWeather || chart.hour !== undefined) return;
+    const current = preparedChartRef.current;
+    if (current && current.key === activeKey && current.location === activeLocation && current.weather === activeWeather) {
+      return;
+    }
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const run = () => {
+      if (cancelled) return;
+      if (pagerDraggingRef.current) {
+        timer = setTimeout(run, 250);
+        return;
+      }
+      prepareChart(activeKey, activeLocation, activeWeather);
+    };
+    timer = setTimeout(run, CHART_PRIME_DELAY_MS);
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [activeWeather, activeKey, activeLocation, chart.hour, prepareChart]);
 
   useEffect(() => {
     if (chartVisible) {
@@ -457,21 +538,25 @@ export function HomeScreen() {
   }, [chartVisible, chart.mounted, chartAnim]);
 
   const openLandscapeChart = useCallback(
-    (hourIso?: string | null) => {
-      if (!activeWeather) {
+    (key: string, hourIso?: string | null) => {
+      const weather = weatherMapRef.current[key];
+      if (!weather) {
         showToast('Pogoda jeszcze si� wczytuje, spr�buj za chwil�', 'info');
         return;
       }
+      const location = locationMapRef.current[key] ?? activeLocationRef.current;
+      prepareChart(key, location, weather);
+      const rotation = tiltRotationRef.current !== 0 ? tiltRotationRef.current : 90;
       setChart(prev => ({
         ...prev,
         hour: hourIso ?? null,
         auto: false,
         mounted: true,
-        rotation: tiltRotation !== 0 ? tiltRotation : 90,
+        rotation,
         suppressed: false,
       }));
     },
-    [activeWeather, tiltRotation, showToast],
+    [prepareChart, showToast],
   );
 
   const closeLandscapeChart = useCallback(() => {
@@ -479,9 +564,9 @@ export function HomeScreen() {
       ...prev,
       hour: undefined,
       auto: false,
-      suppressed: tiltLandscape,
+      suppressed: tiltLandscapeRef.current,
     }));
-  }, [tiltLandscape]);
+  }, []);
 
   // ---------- City pager ----------
   const [pager, setPager] = useState({ w: 0, h: 0 });
@@ -491,16 +576,80 @@ export function HomeScreen() {
     if (pagerSettleRef.current) clearTimeout(pagerSettleRef.current);
   }, []);
 
-  const onPagerLayout = (e: LayoutChangeEvent) => {
+  const onPagerLayout = useCallback((e: LayoutChangeEvent) => {
     const { width, height } = e.nativeEvent.layout;
     setPager(prev => (prev.w === width && prev.h === height ? prev : { w: width, h: height }));
-  };
+  }, []);
 
   useEffect(() => {
     if (pager.w > 0) pagerRef.current?.scrollTo({ x: safeIndex * pager.w, y: 0, animated: false });
     // Only re-sync on layout/list-size changes; user swipes update the index themselves.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pager.w, allCities.length]);
+
+  // Keep neighboring slides pre-mounted while the pager is idle so the next swipe
+  // never has to build a city's whole forecast tree mid-gesture. Visited cities
+  // stay mounted, avoiding a heavy remount when the user swipes back.
+  const [preloadedKeys, setPreloadedKeys] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const addWindow = () => {
+      setPreloadedKeys(prev => {
+        let changed = false;
+        const next = new Set(prev);
+        const lo = Math.max(0, safeIndex - 2);
+        const hi = Math.min(allCities.length - 1, safeIndex + 2);
+        for (let i = lo; i <= hi; i++) {
+          const key = cityKey(allCities[i]);
+          if (!next.has(key)) {
+            next.add(key);
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    };
+    const run = (delay: number) => {
+      timer = setTimeout(() => {
+        if (cancelled) return;
+        if (pagerDraggingRef.current) {
+          run(250);
+          return;
+        }
+        addWindow();
+      }, delay);
+    };
+    run(ready ? PRELOAD_IDLE_MS : 0);
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [safeIndex, ready, allCities]);
+
+  const markPagerBusy = useCallback(() => {
+    pagerDraggingRef.current = true;
+    if (pagerReleaseTimerRef.current) {
+      clearTimeout(pagerReleaseTimerRef.current);
+      pagerReleaseTimerRef.current = null;
+    }
+  }, []);
+
+  const releasePagerSoon = useCallback((delay: number) => {
+    if (pagerReleaseTimerRef.current) clearTimeout(pagerReleaseTimerRef.current);
+    pagerReleaseTimerRef.current = setTimeout(() => {
+      pagerReleaseTimerRef.current = null;
+      pagerDraggingRef.current = false;
+    }, delay);
+  }, []);
+
+  const releasePager = useCallback(() => {
+    if (pagerReleaseTimerRef.current) {
+      clearTimeout(pagerReleaseTimerRef.current);
+      pagerReleaseTimerRef.current = null;
+    }
+    pagerDraggingRef.current = false;
+  }, []);
 
   const selectCityIndex = useCallback(
     (idx: number) => {
@@ -514,25 +663,43 @@ export function HomeScreen() {
     [allCities.length, pager.w],
   );
 
-  const onMomentumEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    if (pager.w <= 0) return;
-    const idx = Math.round(e.nativeEvent.contentOffset.x / pager.w);
-    if (idx !== activeIndexRef.current && idx >= 0 && idx < allCities.length) setActiveIndex(idx);
-  };
+  const onPagerScrollBeginDrag = useCallback(() => {
+    markPagerBusy();
+  }, [markPagerBusy]);
+
+  const onPagerScrollEndDrag = useCallback(() => {
+    releasePagerSoon(600);
+  }, [releasePagerSoon]);
+
+  const onMomentumEnd = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      releasePager();
+      if (pager.w <= 0) return;
+      const idx = Math.round(e.nativeEvent.contentOffset.x / pager.w);
+      if (idx !== activeIndexRef.current && idx >= 0 && idx < allCities.length) setActiveIndex(idx);
+    },
+    [allCities.length, pager.w, releasePager],
+  );
 
   // React Native Web never fires onMomentumScrollEnd; settle the page after scrolling stops so
   // the web preview keeps dots, background and toolbar actions in sync with the visible city.
-  const onPagerScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    if (Platform.OS !== 'web' || pager.w <= 0) return;
-    const x = e.nativeEvent.contentOffset.x;
-    if (pagerSettleRef.current) clearTimeout(pagerSettleRef.current);
-    pagerSettleRef.current = setTimeout(() => {
-      const idx = Math.round(x / pager.w);
-      if (idx >= 0 && idx < allCities.length) {
-        setActiveIndex(prev => (prev === idx ? prev : idx));
-      }
-    }, 160);
-  };
+  const onPagerScroll = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      if (Platform.OS !== 'web' || pager.w <= 0) return;
+      markPagerBusy();
+      const x = e.nativeEvent.contentOffset.x;
+      if (pagerSettleRef.current) clearTimeout(pagerSettleRef.current);
+      pagerSettleRef.current = setTimeout(() => {
+        pagerSettleRef.current = null;
+        pagerDraggingRef.current = false;
+        const idx = Math.round(x / pager.w);
+        if (idx >= 0 && idx < allCities.length) {
+          setActiveIndex(prev => (prev === idx ? prev : idx));
+        }
+      }, 160);
+    },
+    [allCities.length, pager.w, markPagerBusy],
+  );
 
   // ---------- City list actions ----------
   const handleAddCity = (loc: SavedLocation) => {
@@ -561,16 +728,27 @@ export function HomeScreen() {
     showToast(`Usunięto ${target.name}`, 'success');
   };
 
-  const handlePullRefresh = () => {
+  const handlePullRefresh = useCallback(() => {
     setPullRefreshing(true);
     refreshAllWithToast(allCities).finally(() => setPullRefreshing(false));
-  };
+  }, [allCities, refreshAllWithToast]);
 
   const handleClearCache = async () => {
     await clearWeatherCache();
     showToast('Wyczyszczono pamięć podręczną pogody', 'success');
     void refreshAllWithToast(allCities);
   };
+
+  const handleOpenCities = useCallback(() => setCityModalOpen(true), []);
+  const handleOpenRadar = useCallback(() => setRadarOpen(true), []);
+  const handleOpenSolar = useCallback(() => setSolarOpen(true), []);
+  const handleChangeCommuteHours = useCallback((next: CommuteHours) => {
+    setCommuteHours(next);
+    void saveCommuteHours(next);
+  }, []);
+  const handleOpenLandscapeActive = useCallback(() => {
+    openLandscapeChart(activeKeyRef.current, null);
+  }, [openLandscapeChart]);
 
   // ---------- Render ----------
   return (
@@ -601,34 +779,33 @@ export function HomeScreen() {
               pagingEnabled
               bounces
               showsHorizontalScrollIndicator={false}
+              onScrollBeginDrag={onPagerScrollBeginDrag}
+              onScrollEndDrag={onPagerScrollEndDrag}
               onMomentumScrollEnd={onMomentumEnd}
-              onScroll={onPagerScroll}
-              scrollEventThrottle={32}
+              onScroll={Platform.OS === 'web' ? onPagerScroll : undefined}
+              scrollEventThrottle={Platform.OS === 'web' ? 32 : undefined}
               decelerationRate="fast"
               overScrollMode="never"
             >
               {allCities.map((city, index) => {
                 const key = cityKey(city);
                 const near = Math.abs(index - safeIndex) <= 1;
+                const keepMounted = near || preloadedKeys.has(key);
                 return (
                   <View key={`${key}-${index}`} style={{ width: pager.w, height: pager.h }}>
-                    {near ? (
+                    {keepMounted ? (
                       <CitySlide
+                        cityKey={key}
                         location={city}
                         weather={weatherMap[key]}
-                        status={statusMap[key]}
-                        isActive={index === safeIndex}
+                        loading={statusMap[key]?.loading ?? !weatherMap[key]}
+                        failed={statusMap[key]?.failed ?? false}
                         refreshing={pullRefreshing}
                         onRefresh={handlePullRefresh}
-                        onOpenCities={() => setCityModalOpen(true)}
-                        onOpenLandscape={hourIso => {
-                          if (weatherMap[key]) openLandscapeChart(hourIso ?? null);
-                        }}
+                        onOpenCities={handleOpenCities}
+                        onOpenLandscape={openLandscapeChart}
                         commuteHours={commuteHours}
-                        onChangeCommuteHours={next => {
-                          setCommuteHours(next);
-                          void saveCommuteHours(next);
-                        }}
+                        onChangeCommuteHours={handleChangeCommuteHours}
                       />
                     ) : null}
                   </View>
@@ -642,10 +819,10 @@ export function HomeScreen() {
           cityCount={allCities.length}
           activeCityIndex={safeIndex}
           onSelectCityIndex={selectCityIndex}
-          onOpenLandscape={() => openLandscapeChart(null)}
-          onOpenRadar={() => setRadarOpen(true)}
-          onOpenSolar={() => setSolarOpen(true)}
-          onOpenCities={() => setCityModalOpen(true)}
+          onOpenLandscape={handleOpenLandscapeActive}
+          onOpenRadar={handleOpenRadar}
+          onOpenSolar={handleOpenSolar}
+          onOpenCities={handleOpenCities}
         />
 
         <Toast toasts={toasts} onDismiss={dismissToast} />
@@ -703,7 +880,7 @@ export function HomeScreen() {
         ) : null}
       </SafeAreaView>
     </WeatherBackground>
-      {(chartPrimed || chart.mounted || chartVisible) && activeWeather ? (
+      {preparedChart ? (
         <Animated.View
           style={[
             styles.chartOverlay,
@@ -719,9 +896,9 @@ export function HomeScreen() {
           importantForAccessibility={chartVisible ? 'auto' : 'no-hide-descendants'}
           accessibilityElementsHidden={!chartVisible}
         >
-          <LandscapeChartScreen
-            location={activeLocation}
-            weather={activeWeather}
+          <MemoLandscapeChartScreen
+            location={preparedChart.location}
+            weather={preparedChart.weather}
             initialHourIso={chart.hour ?? undefined}
             rotationDeg={chart.rotation}
             active={chartVisible}

@@ -450,11 +450,7 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     paddingHorizontal: 10,
     gap: 10,
-    shadowColor: '#000000',
-    shadowOpacity: 0.35,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 10 },
-    elevation: 6,
+    boxShadow: '0px 10px 16px rgba(0, 0, 0, 0.35)',
   },
   header: {
     flexDirection: 'row',

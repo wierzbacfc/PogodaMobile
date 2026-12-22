@@ -219,7 +219,7 @@ export function DailyForecastList({
                         styles.todayDot,
                         {
                           left: `${leftPct + (widthPct * dotPct) / 100}%`,
-                          shadowColor: getDotGlowColor(currentTemp),
+                          boxShadow: `0px 0px 5px ${getDotGlowColor(currentTemp)}`,
                         },
                       ]}
                     />
@@ -278,11 +278,7 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.1)',
     backgroundColor: 'rgba(24,24,27,0.5)',
     padding: 16,
-    shadowColor: '#000000',
-    shadowOpacity: 0.35,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 10 },
-    elevation: 6,
+    boxShadow: '0px 10px 16px rgba(0, 0, 0, 0.35)',
   },
   sectionHead: {
     marginBottom: 10,
@@ -456,10 +452,6 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: '#18181b',
     marginLeft: -5,
-    shadowOpacity: 0.9,
-    shadowRadius: 5,
-    shadowOffset: { width: 0, height: 0 },
-    elevation: 4,
   },
   maxTemp: {
     width: 22,

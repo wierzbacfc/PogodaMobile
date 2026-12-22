@@ -31,7 +31,7 @@ interface BottomToolbarProps {
  * Floating dark glass bottom dock mirroring the Pogoda PWA BottomToolbar + CityDots:
  * Left: Landscape Chart | Center: City dots (GPS Navigation2 + pills) | Right: Radar + Sun + City list.
  */
-export function BottomToolbar({
+export const BottomToolbar = React.memo(function BottomToolbar({
   cityCount,
   activeCityIndex,
   onSelectCityIndex,
@@ -172,7 +172,7 @@ export function BottomToolbar({
       </View>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   outer: {
@@ -194,11 +194,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(9,9,11,0.95)',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.15)',
-    shadowColor: '#000000',
-    shadowOpacity: 0.7,
-    shadowRadius: 18,
-    shadowOffset: { width: 0, height: 10 },
-    elevation: 16,
+    boxShadow: '0px 10px 18px rgba(0, 0, 0, 0.7)',
   },
   iconBtn: {
     width: 40,
@@ -210,11 +206,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
-    shadowColor: '#000000',
-    shadowOpacity: 0.35,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 4,
+    boxShadow: '0px 3px 6px rgba(0, 0, 0, 0.35)',
   },
   radarBtn: {
     backgroundColor: 'rgba(14,165,233,0.15)',
@@ -223,10 +215,7 @@ const styles = StyleSheet.create({
   solarBtn: {
     backgroundColor: 'rgba(245,158,11,0.15)',
     borderColor: 'rgba(251,191,36,0.35)',
-    shadowColor: '#fbbf24',
-    shadowOpacity: 0.25,
-    shadowRadius: 7,
-    shadowOffset: { width: 0, height: 0 },
+    boxShadow: '0px 0px 7px rgba(251, 191, 36, 0.25)',
   },
   dotsWrap: {
     flex: 1,
@@ -243,10 +232,7 @@ const styles = StyleSheet.create({
   },
   gpsActive: {
     transform: [{ scale: 1.12 }],
-    shadowColor: '#60a5fa',
-    shadowOpacity: 0.85,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 0 },
+    boxShadow: '0px 0px 6px rgba(96, 165, 250, 0.85)',
   },
   dotHit: {
     paddingHorizontal: 5,
@@ -265,10 +251,7 @@ const styles = StyleSheet.create({
     height: 6,
     borderRadius: 3,
     backgroundColor: '#ffffff',
-    shadowColor: '#ffffff',
-    shadowOpacity: 0.7,
-    shadowRadius: 5,
-    shadowOffset: { width: 0, height: 0 },
+    boxShadow: '0px 0px 5px rgba(255, 255, 255, 0.7)',
   },
   moreDots: {
     fontSize: 12,

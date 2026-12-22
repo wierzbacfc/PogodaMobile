@@ -22,7 +22,6 @@ import {
   getDailyIndexForDate,
   getDateKeyFromHour,
 } from '../lib/utils';
-import type { CityStatus } from './CityModal';
 import { DailyForecastList } from './DailyForecastList';
 import { DetailsGrid } from './DetailsGrid';
 import { HeroCard } from './HeroCard';
@@ -30,14 +29,15 @@ import { HourlyStrip } from './HourlyStrip';
 import { Icon } from './Icon';
 
 interface CitySlideProps {
+  cityKey: string;
   location: SavedLocation;
   weather?: WeatherResult;
-  status?: CityStatus;
-  isActive: boolean;
+  loading: boolean;
+  failed: boolean;
   refreshing?: boolean;
   onRefresh: () => void;
   onOpenCities: () => void;
-  onOpenLandscape: (hourIso?: string | null) => void;
+  onOpenLandscape: (cityKey: string, hourIso?: string | null) => void;
   commuteHours: CommuteHours;
   onChangeCommuteHours: (next: CommuteHours) => void;
 }
@@ -105,10 +105,11 @@ function WeatherSkeleton() {
 }
 
 export const CitySlide = React.memo(function CitySlide({
+  cityKey,
   location,
   weather,
-  status,
-  isActive,
+  loading,
+  failed,
   refreshing = false,
   onRefresh,
   onOpenCities,
@@ -116,9 +117,6 @@ export const CitySlide = React.memo(function CitySlide({
   commuteHours,
   onChangeCommuteHours,
 }: CitySlideProps) {
-  const loading = status?.loading ?? !weather;
-  const failed = status?.failed ?? false;
-
   const currentIdx = useMemo(
     () => (weather ? getCurrentHourIndex(weather.hourly.time, weather.timezone) : -1),
     [weather],
@@ -179,9 +177,7 @@ export const CitySlide = React.memo(function CitySlide({
       scrollEventThrottle={16}
       onLayout={handleScrollLayout}
       refreshControl={
-        isActive ? (
-          <RefreshControl refreshing={refreshing} tintColor="#60a5fa" colors={['#3b82f6']} onRefresh={onRefresh} progressBackgroundColor="#18181b" />
-        ) : undefined
+        <RefreshControl refreshing={refreshing} tintColor="#60a5fa" colors={['#3b82f6']} onRefresh={onRefresh} progressBackgroundColor="#18181b" />
       }
     >
       {!hasWeather ? (
@@ -228,7 +224,7 @@ export const CitySlide = React.memo(function CitySlide({
           <HourlyStrip
             hourly={weather!.hourly}
             currentIdx={currentIdx}
-            onOpenLandscape={hourIso => onOpenLandscape(hourIso ?? null)}
+            onOpenLandscape={hourIso => onOpenLandscape(cityKey, hourIso ?? null)}
           />
           <DailyForecastList
             daily={weather!.daily}

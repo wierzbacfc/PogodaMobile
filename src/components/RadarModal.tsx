@@ -477,11 +477,7 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.20)',
     backgroundColor: '#09090b',
     overflow: 'hidden',
-    shadowColor: '#000000',
-    shadowOpacity: 0.85,
-    shadowRadius: 28,
-    shadowOffset: { width: 0, height: 14 },
-    elevation: 24,
+    boxShadow: '0px 14px 28px rgba(0, 0, 0, 0.85)',
   },
   header: {
     flexShrink: 0,

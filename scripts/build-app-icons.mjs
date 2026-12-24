@@ -109,7 +109,9 @@ function svgFor(kind) {
   if (kind === 'background') return `${open}${background()}</svg>`;
   if (kind === 'foreground') return `${open}${scaledGlyph(0.76, false)}</svg>`;
   if (kind === 'monochrome') return `${open}${scaledGlyph(0.76, true)}</svg>`;
-  if (kind === 'splash') return `${open}${scaledGlyph(0.84, false)}</svg>`;
+  // Splash: ciasny kadr wokół neonowego znaku (bez przezroczystego marginesu),
+  // żeby na ekranie startowym Androida 12+ ikona miała czytelną wielkość.
+  if (kind === 'splash') return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="216 222 576 576" width="1024" height="1024">${defs()}${glyph(false)}</svg>`;
   throw new Error(`unknown kind: ${kind}`);
 }
 

@@ -2,7 +2,7 @@
   "expo": {
     "name": "Pogoda",
     "slug": "pogoda-mobile",
-    "version": "0.3.5",
+    "version": "0.3.6",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -12,7 +12,7 @@
     },
     "android": {
       "package": "com.wierzbacfc.pogodamobile",
-      "versionCode": 8,
+      "versionCode": 9,
       "adaptiveIcon": {
         "backgroundColor": "#070d18",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -65,6 +65,19 @@
               "updatePeriodMillis": 1800000
             }
           ]
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#090d18",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 180,
+          "resizeMode": "contain",
+          "dark": {
+            "backgroundColor": "#090d18",
+            "image": "./assets/splash-icon.png"
+          }
         }
       ]
     ]

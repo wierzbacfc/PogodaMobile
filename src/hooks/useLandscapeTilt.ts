@@ -11,10 +11,16 @@ export interface LandscapeTiltState {
 
 type TiltListener = (landscape: boolean, rotation: 90 | -90 | 0) => void;
 
-const ENTER_DEG = 40;
-const EXIT_DEG = 24;
-const MAX_ENTER_DEG = 130;
-const UPSIDE_DOWN_DEG = 148;
+// Wąskie okno aktywacji wykresu poziomego: trzeba wyraźnie przechylić telefon
+// w bok (min. 58°), a położenie prawie do góry nogami (≥ 122°) już nie włącza
+// wykresu. Wyjście następuje dopiero poniżej 40° lub po przekroczeniu 140°,
+// więc wciąż jest zapas histerezy, ale przypadkowe drgnięcie ręki nie otwiera
+// wykresu. v0.3.4 (40/24/130/148) robiło to zbyt łatwo.
+const ENTER_DEG = 58;
+const EXIT_DEG = 40;
+const MAX_ENTER_DEG = 122;
+const UPSIDE_DOWN_DEG = 140;
+const CONFIRM_SAMPLES = 3;
 const SMOOTHING = 0.6;
 const SENSOR_INTERVAL_MS = 33;
 
@@ -70,10 +76,10 @@ export function useLandscapeTilt(onChange?: TiltListener): LandscapeTiltState {
       const absRoll = Math.abs(roll);
       if (!landscape) {
         if (absRoll >= ENTER_DEG && absRoll <= MAX_ENTER_DEG) {
-          // Require two consecutive samples (~60 ms) so a single noisy
-          // accelerometer spike cannot pop the chart open.
+          // Require three consecutive samples (~100 ms) so a brief tilt or a
+          // single accelerometer spike cannot pop the chart open.
           confirmCount += 1;
-          if (confirmCount >= 2) {
+          if (confirmCount >= CONFIRM_SAMPLES) {
             confirmCount = 0;
             publish(true, roll > 0 ? 90 : -90);
           }

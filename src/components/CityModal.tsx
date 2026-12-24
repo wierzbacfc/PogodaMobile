@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -11,6 +11,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -38,7 +39,7 @@ interface CityModalProps {
   gpsBusy: boolean;
   onSelectIndex: (index: number) => void;
   onDeleteCity: (index: number) => void;
-  onAddCity: (loc: SavedLocation) => void;
+  onAddCity: (loc: SavedLocation) => boolean;
   onRetryGps: () => void;
   onOpenSettings: () => void;
   /** In-modal toast host for native, where toasts rendered on the main screen stay behind the Modal window. */
@@ -57,11 +58,22 @@ function lastHourWithData(weather: WeatherResult): number {
   return best;
 }
 
+function cleanRegion(admin1?: string): string {
+  const stripped = (admin1 ?? '').replace(/^(województwo|województwo)\s+/i, '').trim();
+  if (!stripped) return '';
+  return stripped.charAt(0).toLocaleUpperCase('pl-PL') + stripped.slice(1);
+}
+
+function placeSubtitle(admin1?: string, country?: string, countryCode?: string): string {
+  return [cleanRegion(admin1), country || countryCode].filter(Boolean).join(', ');
+}
+
 function CityCard({
   city,
   weather,
   status,
   isActive,
+  compact,
   onSelect,
   onDelete,
   onRetryGps,
@@ -71,6 +83,7 @@ function CityCard({
   weather?: WeatherResult;
   status?: CityStatus;
   isActive: boolean;
+  compact: boolean;
   onSelect: () => void;
   onDelete: () => void;
   onRetryGps: () => void;
@@ -94,7 +107,7 @@ function CityCard({
     ? city.source === 'gps'
       ? 'Pozycja GPS'
       : 'Lokalizacja domyślna'
-    : [city.admin1, city.countryCode].filter(Boolean).join(', ');
+    : placeSubtitle(city.admin1, city.country, city.countryCode);
 
   const inner = (
     <>
@@ -116,7 +129,7 @@ function CityCard({
               {city.name}
             </Text>
           </View>
-          <Text style={styles.subtitle} numberOfLines={1}>
+          <Text style={[styles.subtitle, compact && styles.subtitleCompact]} numberOfLines={compact ? 2 : 1}>
             {subtitle}
           </Text>
         </View>
@@ -140,7 +153,7 @@ function CityCard({
         </View>
       </View>
 
-      <View style={styles.bottomRow}>
+      <View style={[styles.bottomRow, compact && styles.bottomRowCompact]}>
         <View style={styles.condWrap}>
           <Text style={styles.cond} numberOfLines={1}>
             {info?.label || (loading ? 'Ładowanie…' : 'Brak danych')}
@@ -156,7 +169,10 @@ function CityCard({
 
         {isGps ? (
           <Pressable
-            onPress={onRetryGps}
+            onPress={event => {
+              event.stopPropagation();
+              onRetryGps();
+            }}
             disabled={gpsBusy}
             style={[styles.gpsBtn, gpsBusy && { opacity: 0.6 }]}
             accessibilityLabel="Odśwież lokalizację GPS"
@@ -170,7 +186,10 @@ function CityCard({
           </Pressable>
         ) : (
           <Pressable
-            onPress={onDelete}
+            onPress={event => {
+              event.stopPropagation();
+              onDelete();
+            }}
             style={styles.removeBtn}
             accessibilityLabel={`Usuń miasto ${city.name}`}
             hitSlop={6}
@@ -223,13 +242,27 @@ export function CityModal({
   const [results, setResults] = useState<GeocodingResult[]>([]);
   const [searching, setSearching] = useState(false);
   const [searchFailed, setSearchFailed] = useState(false);
+  const [searchAttempt, setSearchAttempt] = useState(0);
   const sheetRef = useRef<React.ComponentRef<typeof View>>(null);
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const requestSeq = useRef(0);
   const [kbShift, setKbShift] = useState(0);
   const [dragY] = useState(() => new Animated.Value(0));
+  const { width: viewportWidth } = useWindowDimensions();
+  const compact = viewportWidth < 350;
 
-  // Reset the drag offset whenever the sheet is (re)opened.
+  const resetSearch = useCallback(() => {
+    setQuery('');
+    setResults([]);
+    setSearching(false);
+    setSearchFailed(false);
+  }, []);
+
+  // Reset the drag offset and start at the top whenever the sheet is (re)opened.
   useEffect(() => {
-    if (visible) dragY.setValue(0);
+    if (!visible) return;
+    dragY.setValue(0);
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
   }, [visible, dragY]);
 
   const dragResponder = useMemo(() => {
@@ -238,10 +271,8 @@ export function CityModal({
     };
     const dismiss = () => {
       dragY.setValue(0);
-      setQuery('');
-      setResults([]);
-      setSearching(false);
-      setSearchFailed(false);
+      resetSearch();
+      Keyboard.dismiss();
       onClose();
     };
     return PanResponder.create({
@@ -258,7 +289,7 @@ export function CityModal({
       },
       onPanResponderTerminate: springBack,
     });
-  }, [dragY, onClose]);
+  }, [dragY, onClose, resetSearch]);
 
   // Lift the sheet above the keyboard only when the system did not resize the window itself.
   useEffect(() => {
@@ -284,36 +315,51 @@ export function CityModal({
   useEffect(() => {
     if (!hasSearchQuery) return;
     let cancelled = false;
+    const seq = ++requestSeq.current;
     const timer = setTimeout(async () => {
-      if (cancelled) return;
+      if (cancelled || seq !== requestSeq.current) return;
       setSearching(true);
       setSearchFailed(false);
       try {
         const list = await searchCity(trimmed);
-        if (!cancelled) setResults(list);
+        if (!cancelled && seq === requestSeq.current) setResults(list);
       } catch {
-        if (!cancelled) {
+        if (!cancelled && seq === requestSeq.current) {
           setResults([]);
           setSearchFailed(true);
         }
       } finally {
-        if (!cancelled) setSearching(false);
+        if (!cancelled && seq === requestSeq.current) setSearching(false);
       }
     }, 350);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [trimmed, hasSearchQuery]);
+  }, [trimmed, hasSearchQuery, searchAttempt]);
 
-  const reset = () => {
-    setQuery('');
-    setResults([]);
-    setSearching(false);
-    setSearchFailed(false);
+  const handleQueryChange = (text: string) => {
+    const nextTrimmed = text.trim();
+    if (nextTrimmed !== trimmed) {
+      setResults([]);
+      setSearchFailed(false);
+      setSearching(nextTrimmed.length >= 2);
+      scrollRef.current?.scrollTo({ y: 0, animated: false });
+    }
+    setQuery(text);
   };
+
+  const handleRetry = () => {
+    if (!hasSearchQuery) return;
+    setSearchFailed(false);
+    setSearching(true);
+    setSearchAttempt(attempt => attempt + 1);
+  };
+
   const handleClose = () => {
-    reset();
+    resetSearch();
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+    Keyboard.dismiss();
     onClose();
   };
 
@@ -325,7 +371,7 @@ export function CityModal({
         <Pressable style={StyleSheet.absoluteFill} onPress={handleClose} accessibilityLabel="Zamknij listę miast" />
         <Animated.View
           ref={sheetRef}
-          style={[styles.sheet, { transform: [{ translateY: kbShift > 0 ? -kbShift : dragY }] }]}
+          style={[styles.sheet, compact && styles.sheetCompact, { transform: [{ translateY: kbShift > 0 ? -kbShift : dragY }] }]}
           accessibilityLabel="Lista miast"
         >
           <View {...dragResponder.panHandlers}>
@@ -334,59 +380,89 @@ export function CityModal({
             </Pressable>
 
             <View style={styles.titleRow}>
-              <Text style={styles.title}>
+              <Text style={[styles.title, compact && styles.titleCompact]}>
                 {hasSearchQuery ? 'Wyniki wyszukiwania' : `Moje lokalizacje (${cities.length})`}
               </Text>
-              <Text style={styles.hint}>{hasSearchQuery ? 'Wybierz miasto, aby dodać' : 'Przeciągnij w dół / Cofnij'}</Text>
+              <Text style={[styles.hint, compact && styles.hintCompact]}>
+                {hasSearchQuery ? 'Wybierz miasto, aby dodać' : 'Przeciągnij w dół / Cofnij'}
+              </Text>
             </View>
           </View>
 
           <ScrollView
+            ref={scrollRef}
             style={styles.scroll}
             contentContainerStyle={styles.scrollContent}
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
             showsVerticalScrollIndicator={false}
           >
             {hasSearchQuery ? (
-              <>
-                {visibleResults.map(item => (
+              searching && visibleResults.length === 0 ? (
+                <View style={styles.stateBox}>
+                  <ActivityIndicator size="small" color="#60a5fa" />
+                  <Text style={styles.stateText}>Szukam „{trimmed}”…</Text>
+                </View>
+              ) : searchFailed ? (
+                <View style={styles.stateBox}>
+                  <Text style={styles.errorText}>
+                    Nie udało się wyszukać miast. Sprawdź połączenie z internetem.
+                  </Text>
                   <Pressable
-                    key={item.id}
-                    style={({ pressed }) => [styles.resultRow, pressed && styles.resultPressed]}
-                    onPress={() => {
-                      onAddCity({
-                        name: item.name,
-                        latitude: item.latitude,
-                        longitude: item.longitude,
-                        source: 'manual',
-                        updatedAt: Date.now(),
-                        admin1: item.admin1,
-                        countryCode: item.country_code,
-                      });
-                      reset();
-                    }}
+                    onPress={handleRetry}
+                    style={({ pressed }) => [styles.retryBtn, pressed && { opacity: 0.8 }]}
+                    accessibilityLabel="Spróbuj wyszukać ponownie"
                   >
-                    <View style={styles.resultIcon}>
-                      <Icon name="map-pin" size={15} color="#60a5fa" strokeWidth={2.2} />
-                    </View>
-                    <View style={styles.resultText}>
-                      <Text style={styles.resultName} numberOfLines={1}>
-                        {item.name}
-                      </Text>
-                      <Text style={styles.resultSub} numberOfLines={1}>
-                        {[item.admin1, item.country].filter(Boolean).join(', ')}
-                      </Text>
-                    </View>
-                    <View style={styles.plusBtn}>
-                      <Icon name="plus" size={14} color="#60a5fa" strokeWidth={2.4} />
-                    </View>
+                    <Icon name="refresh-cw" size={14} color="#93c5fd" strokeWidth={2.4} />
+                    <Text style={styles.retryText}>Spróbuj ponownie</Text>
                   </Pressable>
-                ))}
-                {!searching && !searchFailed && visibleResults.length === 0 ? (
-                  <Text style={styles.emptyText}>Nie znaleziono miast pasujących do „{trimmed}”</Text>
-                ) : null}
-                {searchFailed ? <Text style={styles.errorText}>Wystąpił błąd podczas wyszukiwania</Text> : null}
-              </>
+                </View>
+              ) : visibleResults.length === 0 ? (
+                <Text style={styles.emptyText}>Nie znaleziono miast pasujących do „{trimmed}”</Text>
+              ) : (
+                visibleResults.map(item => {
+                  const sub = placeSubtitle(item.admin1, item.country, item.country_code);
+                  return (
+                    <Pressable
+                      key={`${item.id}-${item.latitude.toFixed(2)}-${item.longitude.toFixed(2)}`}
+                      style={({ pressed }) => [styles.resultRow, pressed && styles.resultPressed]}
+                      onPress={() => {
+                        const added = onAddCity({
+                          name: item.name,
+                          latitude: item.latitude,
+                          longitude: item.longitude,
+                          source: 'manual',
+                          updatedAt: Date.now(),
+                          admin1: item.admin1,
+                          countryCode: item.country_code,
+                          country: item.country,
+                        });
+                        if (added) {
+                          resetSearch();
+                          scrollRef.current?.scrollTo({ y: 0, animated: false });
+                          Keyboard.dismiss();
+                        }
+                      }}
+                      accessibilityLabel={`Dodaj miasto ${item.name}${sub ? `, ${sub}` : ''}`}
+                    >
+                      <View style={styles.resultIcon}>
+                        <Icon name="map-pin" size={15} color="#60a5fa" strokeWidth={2.2} />
+                      </View>
+                      <View style={styles.resultText}>
+                        <Text style={styles.resultName} numberOfLines={1}>
+                          {item.name}
+                        </Text>
+                        <Text style={styles.resultSub} numberOfLines={1}>
+                          {sub}
+                        </Text>
+                      </View>
+                      <View style={styles.plusBtn}>
+                        <Icon name="plus" size={14} color="#60a5fa" strokeWidth={2.4} />
+                      </View>
+                    </Pressable>
+                  );
+                })
+              )
             ) : (
               cities.map((city, index) => {
                 const key = cityKey(city);
@@ -397,6 +473,7 @@ export function CityModal({
                     weather={weatherMap[key]}
                     status={statusMap[key]}
                     isActive={index === activeIndex}
+                    compact={compact}
                     gpsBusy={gpsBusy}
                     onSelect={() => {
                       onSelectIndex(index);
@@ -415,17 +492,24 @@ export function CityModal({
               <Icon name="search" size={16} color="#a1a1aa" strokeWidth={2.2} />
               <TextInput
                 value={query}
-                onChangeText={setQuery}
+                onChangeText={handleQueryChange}
                 placeholder="Szukaj miasta..."
                 placeholderTextColor="#71717a"
                 style={styles.input}
                 autoCorrect={false}
                 autoCapitalize="words"
+                autoComplete="off"
+                returnKeyType="search"
+                onSubmitEditing={() => Keyboard.dismiss()}
+                accessibilityLabel="Szukaj miasta"
               />
-              {searching ? (
-                <ActivityIndicator size="small" color="#60a5fa" />
-              ) : query.length > 0 ? (
-                <Pressable onPress={() => setQuery('')} hitSlop={8} accessibilityLabel="Wyczyść wyszukiwanie">
+              {searching ? <ActivityIndicator size="small" color="#60a5fa" /> : null}
+              {query.length > 0 ? (
+                <Pressable
+                  onPress={() => handleQueryChange('')}
+                  hitSlop={8}
+                  accessibilityLabel="Wyczyść wyszukiwanie"
+                >
                   <Icon name="x" size={14} color="#a1a1aa" strokeWidth={2.4} />
                 </Pressable>
               ) : null}
@@ -473,6 +557,9 @@ const styles = StyleSheet.create({
     gap: 12,
     boxShadow: '0px -10px 24px rgba(0, 0, 0, 0.8)',
   },
+  sheetCompact: {
+    paddingHorizontal: 12,
+  },
   handleZone: {
     alignSelf: 'center',
     paddingVertical: 8,
@@ -503,14 +590,22 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     flexShrink: 1,
   },
+  titleCompact: {
+    fontSize: 11,
+    letterSpacing: 0.6,
+  },
   hint: {
     fontSize: 10,
     fontWeight: '500',
     color: '#71717a',
     flexShrink: 0,
   },
+  hintCompact: {
+    fontSize: 9,
+  },
   scroll: {
     flexGrow: 0,
+    flexShrink: 1,
   },
   scrollContent: {
     gap: 10,
@@ -586,6 +681,9 @@ const styles = StyleSheet.create({
     color: '#a1a1aa',
     fontWeight: '500',
   },
+  subtitleCompact: {
+    paddingLeft: 0,
+  },
   rightCol: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -636,6 +734,9 @@ const styles = StyleSheet.create({
     paddingLeft: 32,
     borderTopWidth: 1,
     borderTopColor: 'rgba(255,255,255,0.05)',
+  },
+  bottomRowCompact: {
+    paddingLeft: 0,
   },
   condWrap: {
     flex: 1,
@@ -690,10 +791,11 @@ const styles = StyleSheet.create({
   },
   removeBtn: {
     marginLeft: 8,
-    padding: 6,
+    width: 34,
+    height: 34,
     borderRadius: 12,
-    borderWidth: 1,
-    borderColor: 'transparent',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   savedLabel: {
     marginTop: 8,
@@ -748,6 +850,33 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  stateBox: {
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 28,
+    paddingHorizontal: 12,
+  },
+  stateText: {
+    textAlign: 'center',
+    fontSize: 12,
+    color: '#a1a1aa',
+  },
+  retryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 12,
+    backgroundColor: 'rgba(59,130,246,0.15)',
+    borderWidth: 1,
+    borderColor: 'rgba(96,165,250,0.30)',
+  },
+  retryText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#93c5fd',
+  },
   emptyText: {
     textAlign: 'center',
     paddingVertical: 32,
@@ -756,8 +885,8 @@ const styles = StyleSheet.create({
   },
   errorText: {
     textAlign: 'center',
-    paddingVertical: 32,
     fontSize: 12,
+    lineHeight: 17,
     color: '#f87171',
   },
   actionsRow: {
@@ -770,6 +899,7 @@ const styles = StyleSheet.create({
   },
   inputWrap: {
     flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -782,6 +912,7 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
+    minWidth: 0,
     height: 42,
     color: '#ffffff',
     fontSize: 14,

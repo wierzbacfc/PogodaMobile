@@ -702,16 +702,17 @@ export function HomeScreen() {
   );
 
   // ---------- City list actions ----------
-  const handleAddCity = (loc: SavedLocation) => {
+  const handleAddCity = (loc: SavedLocation): boolean => {
     const nearby = allCities.find(c => gpsDistance(c.latitude, c.longitude, loc.latitude, loc.longitude) < 15);
     if (nearby) {
       showToast(`Ta okolica (${nearby.name}) jest już na Twojej liście`, 'info');
-      return;
+      return false;
     }
     const next = [...savedCities, loc];
     setSavedCities(next);
     void saveSavedCities(next);
     showToast(`Dodano ${loc.name}`, 'success');
+    return true;
   };
 
   const handleDeleteCity = (index: number) => {

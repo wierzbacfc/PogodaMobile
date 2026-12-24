@@ -6,6 +6,7 @@ export interface SavedLocation {
   updatedAt: number;
   admin1?: string;
   countryCode?: string;
+  country?: string;
 }
 
 export interface AirQualityHourly {

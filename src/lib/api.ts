@@ -84,10 +84,16 @@ export async function searchCity(query: string): Promise<GeocodingResult[]> {
     language: 'pl',
     format: 'json',
   });
-  const res = await fetch(`${GEO_BASE}/search?${params.toString()}`);
-  if (!res.ok) throw new Error('Nie udało się wyszukać miasta');
-  const data = await res.json();
-  return data.results || [];
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10000);
+  try {
+    const res = await fetch(`${GEO_BASE}/search?${params.toString()}`, { signal: controller.signal });
+    if (!res.ok) throw new Error('Nie udało się wyszukać miasta');
+    const data = await res.json();
+    return data.results || [];
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 export async function fetchWeatherData(lat: number, lon: number): Promise<OpenMeteoResponse> {

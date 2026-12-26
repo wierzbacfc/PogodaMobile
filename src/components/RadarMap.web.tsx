@@ -19,16 +19,22 @@ export const RadarMap = forwardRef<RadarMapHandle, RadarMapProps>(function Radar
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const loadedRef = useRef(false);
 
+  const targetOrigin = useMemo(() => {
+    if (typeof window === 'undefined') return '';
+    return window.location.origin && window.location.origin !== 'null' ? window.location.origin : '';
+  }, []);
+
   const config = useMemo<RadarMapConfig>(
-    () => ({ latitude, longitude, mode, tileUrl, cloudUrl }),
-    [latitude, longitude, mode, tileUrl, cloudUrl],
+    () => ({ latitude, longitude, mode, tileUrl, cloudUrl, parentOrigin: targetOrigin || undefined }),
+    [latitude, longitude, mode, tileUrl, cloudUrl, targetOrigin],
   );
   const [initialConfig] = useState(config);
   const html = useMemo(() => buildRadarMapHtml(initialConfig), [initialConfig]);
 
   const sendUpdate = useCallback(() => {
-    iframeRef.current?.contentWindow?.postMessage({ type: 'radar-update', config }, '*');
-  }, [config]);
+    if (!targetOrigin) return;
+    iframeRef.current?.contentWindow?.postMessage({ type: 'radar-update', config }, targetOrigin);
+  }, [config, targetOrigin]);
 
   useEffect(() => {
     if (loadedRef.current) sendUpdate();
@@ -37,6 +43,7 @@ export const RadarMap = forwardRef<RadarMapHandle, RadarMapProps>(function Radar
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (!iframeRef.current || event.source !== iframeRef.current.contentWindow) return;
+      if (targetOrigin && event.origin !== targetOrigin && event.origin !== 'null') return;
       let message = event.data as MapMessage | string;
       if (typeof message === 'string') {
         try {
@@ -51,16 +58,17 @@ export const RadarMap = forwardRef<RadarMapHandle, RadarMapProps>(function Radar
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [onTileStatus, onCloudStatus]);
+  }, [onTileStatus, onCloudStatus, targetOrigin]);
 
   useImperativeHandle(
     ref,
     () => ({
       recenter: () => {
-        iframeRef.current?.contentWindow?.postMessage({ type: 'radar-command', command: 'recenter' }, '*');
+        if (!targetOrigin) return;
+        iframeRef.current?.contentWindow?.postMessage({ type: 'radar-command', command: 'recenter' }, targetOrigin);
       },
     }),
-    [],
+    [targetOrigin],
   );
 
   return (

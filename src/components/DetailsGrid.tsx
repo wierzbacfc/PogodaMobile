@@ -23,6 +23,7 @@ interface DetailsGridProps {
   currentIdx: number;
   dailyIdx: number;
   utcOffsetSeconds: number;
+  now?: number;
   /** Called with the opened bubble's vertical span relative to the grid root. */
   onBubbleLayout?: (rect: { top: number; bottom: number }) => void;
 }
@@ -124,6 +125,7 @@ export function DetailsGrid({
   currentIdx,
   dailyIdx,
   utcOffsetSeconds,
+  now,
   onBubbleLayout,
 }: DetailsGridProps) {
   const [selected, setSelected] = useState<MetricType | null>(null);
@@ -133,7 +135,7 @@ export function DetailsGrid({
 
   const sunrise = daily.sunrise?.[dailyIdx];
   const sunset = daily.sunset?.[dailyIdx];
-  const sunArc = getSunArcProgress(sunrise, sunset, utcOffsetSeconds);
+  const sunArc = getSunArcProgress(sunrise, sunset, utcOffsetSeconds, now);
   const moon = getMoonPhase();
   const moonPhaseInfo = getMoonPhaseInfo();
 

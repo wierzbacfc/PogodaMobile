@@ -7,6 +7,7 @@ export interface RadarMapConfig {
   mode: RadarMode;
   tileUrl?: string;
   cloudUrl?: string;
+  parentOrigin?: string;
 }
 
 function safeJson(value: unknown): string {
@@ -25,6 +26,7 @@ export function buildRadarMapHtml(config: RadarMapConfig): string {
     mode: config.mode,
     tileUrl: config.tileUrl,
     cloudUrl: config.cloudUrl,
+    parentOrigin: config.parentOrigin,
   };
   return `<!DOCTYPE html>
 <html lang="pl">
@@ -48,6 +50,7 @@ export function buildRadarMapHtml(config: RadarMapConfig): string {
 <script>
 (function () {
   var initial = ${safeJson(normalized)};
+  var TARGET_ORIGIN = initial.parentOrigin || (window.location.origin && window.location.origin !== 'null' ? window.location.origin : '');
   var COVERAGE_URL = ${safeJson(RADAR_COVERAGE_URL)};
   var CLOUD_LAYER = ${safeJson(CLOUD_LAYER)};
   var OVERLAY_OPTIONS = { updateWhenIdle: true, keepBuffer: 0, noWrap: true };
@@ -56,8 +59,8 @@ export function buildRadarMapHtml(config: RadarMapConfig): string {
     try {
       if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
         window.ReactNativeWebView.postMessage(JSON.stringify(message));
-      } else if (window.parent && window.parent !== window) {
-        window.parent.postMessage(message, '*');
+      } else if (window.parent && window.parent !== window && TARGET_ORIGIN) {
+        window.parent.postMessage(message, TARGET_ORIGIN);
       }
     } catch (e) {}
   }
@@ -157,6 +160,7 @@ export function buildRadarMapHtml(config: RadarMapConfig): string {
   };
 
   function onMessage(event) {
+    if (TARGET_ORIGIN && event && event.origin && event.origin !== TARGET_ORIGIN) return;
     var data = event && event.data;
     if (typeof data === 'string') {
       try { data = JSON.parse(data); } catch (e) { return; }

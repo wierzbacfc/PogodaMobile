@@ -114,8 +114,150 @@ export function getCurrentHourKey(timezone?: string, now = new Date()): string {
 
 export function getCurrentHourIndex(hourlyTimes: string[], timezone?: string, now?: Date): number {
   const key = getCurrentHourKey(timezone, now);
-  const idx = hourlyTimes.findIndex(t => t.startsWith(key));
-  return idx >= 0 ? idx : 0;
+  return hourlyTimes.findIndex(t => t.startsWith(key));
+}
+
+export function getLastWeatherHourIndex(hourlyTimes: string[], timezone?: string, now?: Date): number {
+  const currentKey = getCurrentHourKey(timezone, now);
+  for (let i = hourlyTimes.length - 1; i >= 0; i--) {
+    if (hourlyTimes[i].slice(0, 16) < currentKey) return i;
+  }
+  return -1;
+}
+
+export function getGappedChartPaths(
+  points: { x: number; y: number }[],
+  hasPoint: (index: number) => boolean,
+  spline: (points: { x: number; y: number }[]) => string,
+) {
+  const segments: { x: number; y: number }[][] = [];
+  let segment: { x: number; y: number }[] = [];
+  points.forEach((point, index) => {
+    if (hasPoint(index)) {
+      if (!segment.length) segments.push(segment);
+      segment.push(point);
+    } else {
+      segment = [];
+    }
+  });
+  const paths = segments.map(seg => ({ points: seg, line: spline(seg) }));
+  return {
+    line: paths.map(({ line }) => line).join(' '),
+    area: (baseline: number) =>
+      paths
+        .map(({ points: seg, line }) =>
+          `${line} L ${seg[seg.length - 1].x.toFixed(1)} ${baseline.toFixed(1)} L ${seg[0].x.toFixed(1)} ${baseline.toFixed(1)} Z`,
+        )
+        .join(' '),
+  };
+}
+
+/**
+ * Weighted optical sunshine index (0-100%) ported 1:1 from PWA LandscapeChart.
+ * Low clouds block ~100%, mid clouds ~75%, high clouds (cirrus) ~35%.
+ */
+export function computeHourlySunPercent(
+  isDay: boolean,
+  totalClouds: number | null | undefined,
+  cloudLow: number | null | undefined,
+  cloudMid: number | null | undefined,
+  cloudHigh: number | null | undefined,
+): number {
+  if (!isDay) return 0;
+  const total = totalClouds ?? 0;
+  if (total >= 95) return 0;
+  const cLow = cloudLow ?? 0;
+  const cMid = cloudMid ?? 0;
+  const cHigh = cloudHigh ?? 0;
+  const hasLayerData = cLow + cMid + cHigh > 10;
+  const layerObstruction = cLow * 1.0 + cMid * 0.75 + cHigh * 0.35;
+  const cloudObstruction = hasLayerData ? Math.max(total, Math.min(100, layerObstruction)) : total;
+  return Math.max(0, Math.min(100, Math.round(100 - cloudObstruction)));
+}
+
+/**
+ * Tight Cardinal-Hermite spline for solar dome envelopes (tension 0.22, ported 1:1 from PWA).
+ */
+export function getTightSunSpline(points: { x: number; y: number }[]): string {
+  const n = points.length;
+  if (n === 0) return '';
+  if (n === 1) return `M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`;
+  if (n === 2) {
+    return `M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)} L ${points[1].x.toFixed(1)} ${points[1].y.toFixed(1)}`;
+  }
+
+  const dx: number[] = [];
+  const dy: number[] = [];
+  const m: number[] = [];
+  for (let k = 0; k < n - 1; k++) {
+    const dX = points[k + 1].x - points[k].x;
+    const dY = points[k + 1].y - points[k].y;
+    dx.push(dX);
+    dy.push(dY);
+    m.push(dX === 0 ? 0 : dY / dX);
+  }
+
+  const tangents: number[] = [m[0]];
+  for (let k = 1; k < n - 1; k++) {
+    if (m[k - 1] * m[k] <= 0) {
+      tangents.push(0);
+    } else {
+      tangents.push((m[k - 1] + m[k]) / 2);
+    }
+  }
+  tangents.push(m[n - 2]);
+
+  for (let k = 0; k < n - 1; k++) {
+    if (dy[k] === 0) {
+      tangents[k] = 0;
+      tangents[k + 1] = 0;
+    } else {
+      const alpha = tangents[k] / m[k];
+      const beta = tangents[k + 1] / m[k];
+      const dist = alpha * alpha + beta * beta;
+      if (dist > 9) {
+        const tau = 3 / Math.sqrt(dist);
+        tangents[k] = tau * alpha * m[k];
+        tangents[k + 1] = tau * beta * m[k];
+      }
+    }
+  }
+
+  const tension = 0.22;
+  let d = `M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`;
+  for (let k = 0; k < n - 1; k++) {
+    const p1 = points[k];
+    const p2 = points[k + 1];
+    const dX = dx[k];
+    if (Math.abs(p1.y - p2.y) < 0.2) {
+      d += ` L ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+    } else {
+      const cp1x = p1.x + dX * tension;
+      const cp1y = p1.y + tangents[k] * dX * tension;
+      const cp2x = p2.x - dX * tension;
+      const cp2y = p2.y - tangents[k + 1] * dX * tension;
+      d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+    }
+  }
+  return d;
+}
+
+export function getWarmerShadowShade(diff: number): { color: string; opacity: number } {
+  if (diff <= 0) return { color: '#fb923c', opacity: 0.0 };
+  if (diff === 1) return { color: '#f59e0b', opacity: 0.16 };
+  if (diff === 2) return { color: '#f97316', opacity: 0.28 };
+  if (diff === 3) return { color: '#ef4444', opacity: 0.42 };
+  if (diff === 4) return { color: '#dc2626', opacity: 0.56 };
+  return { color: '#b91c1c', opacity: 0.68 };
+}
+
+export function getColderShadowShade(coldDiff: number): { color: string; opacity: number } {
+  if (coldDiff <= 0) return { color: '#38bdf8', opacity: 0.0 };
+  if (coldDiff === 1) return { color: '#7dd3fc', opacity: 0.16 };
+  if (coldDiff === 2) return { color: '#38bdf8', opacity: 0.28 };
+  if (coldDiff === 3) return { color: '#2563eb', opacity: 0.42 };
+  if (coldDiff === 4) return { color: '#1d4ed8', opacity: 0.56 };
+  return { color: '#1e3a8a', opacity: 0.68 };
 }
 
 export function getDailyIndexForDate(dailyData: DailyData, dateKey: string): number {

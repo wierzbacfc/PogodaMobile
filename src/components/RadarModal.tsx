@@ -3,8 +3,10 @@ import {
   Linking,
   Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
   type LayoutChangeEvent,
   type GestureResponderEvent,
@@ -45,6 +47,8 @@ const RAINVIEWER_URL = 'https://www.rainviewer.com/';
 const OSM_COPYRIGHT_URL = 'https://www.openstreetmap.org/copyright';
 
 export function RadarModal({ cityName, latitude, longitude, timezone, onClose }: RadarModalProps) {
+  const { width: winW, height: winH } = useWindowDimensions();
+  const isLandscapeCompact = winW > winH && winH < 540;
   const [mode, setMode] = useState<RadarMode>('forecast');
   const [forecastStart, setForecastStart] = useState(() => Date.now());
   const [forecastIndex, setForecastIndex] = useState(0);
@@ -179,12 +183,165 @@ export function RadarModal({ cityName, latitude, longitude, timezone, onClose }:
   const cloudForecastLabel = cloudTime !== undefined ? timeFormatter.format(cloudTime * 1000) : '';
   const cloudLoadingSuffix = cloudStatus === 'loading' ? ' · wczytywanie…' : '';
 
+  const controlsContent = (
+    <>
+      {hasCoordinates ? (
+        <View style={styles.cloudToggleRow}>
+          <Pressable
+            onPress={() => {
+              setPlaying(false);
+              if (!showClouds) {
+                setCloudLoading(true);
+                setCloudError(null);
+              }
+              setShowClouds(value => !value);
+            }}
+            style={[styles.cloudToggle, showClouds && styles.cloudToggleActive]}
+            accessibilityRole="button"
+            accessibilityState={{ checked: showClouds }}
+            accessibilityLabel={`Chmury ${showClouds ? 'włączone' : 'wyłączone'}`}
+          >
+            <Text style={[styles.cloudToggleText, showClouds && { color: '#ffffff' }]}>
+              Chmury{showClouds ? ' ✓' : ''}
+            </Text>
+          </Pressable>
+          <View
+            style={styles.cloudLegend}
+            accessibilityLabel="Zachmurzenie: od ciemnego 0% do jasnego 100%"
+          >
+            <Text style={styles.legendText}>0%</Text>
+            <LinearGradient
+              colors={['#18181b', '#ffffff']}
+              start={{ x: 0, y: 0.5 }}
+              end={{ x: 1, y: 0.5 }}
+              style={styles.cloudLegendBar}
+            />
+            <Text style={styles.legendText}>100%</Text>
+          </View>
+        </View>
+      ) : null}
+
+      {showClouds && hasCoordinates ? (
+        cloudLoading ? (
+          <Text style={styles.cloudStatus}>Pobieranie zachmurzenia…</Text>
+        ) : cloudError ? (
+          <Text style={styles.cloudStatus}>{cloudError}</Text>
+        ) : cloudTime === undefined ? (
+          <Text style={styles.cloudStatus}>Brak prognozy chmur dla tej godziny.</Text>
+        ) : cloudStatus === 'error' ? (
+          <Text style={styles.cloudStatus}>Nie udało się wczytać mapy zachmurzenia.</Text>
+        ) : (
+          <Text style={styles.cloudStatus}>
+            Chmury · prognoza {cloudForecastLabel}{cloudLoadingSuffix} ·{' '}
+            <Text style={styles.link} onPress={() => void Linking.openURL(ECCC_URL)}>ECCC / GDPS</Text>
+          </Text>
+        )
+      ) : null}
+
+      {hasCoordinates ? (
+        <View style={styles.segment} accessibilityLabel="Rodzaj mapy opadów">
+          {(['forecast', 'radar'] as const).map(option => {
+            const active = mode === option;
+            return (
+              <Pressable
+                key={option}
+                onPress={() => selectMode(option)}
+                style={[styles.segmentBtn, active && styles.segmentBtnActive]}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                accessibilityLabel={MODE_LABELS[option]}
+              >
+                <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
+                  {MODE_LABELS[option]}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
+
+      {status ? <Text style={styles.statusText}>{status}</Text> : null}
+
+      {hasCoordinates && time !== undefined ? (
+        <>
+          <View style={styles.timeRow}>
+            <Text style={styles.timeText}>
+              {isForecast ? 'Prognoza' : 'Pomiar'}{' '}
+              <Text style={styles.timeStrong}>{currentTime}</Text>
+            </Text>
+            <Text style={[styles.timeText, styles.timeMuted]}>
+              {isForecast ? 'Do' : 'Najnowszy obraz'} {endTime}
+            </Text>
+          </View>
+          <View style={styles.sliderRow}>
+            <Pressable
+              onPress={() => {
+                if (!playing && frameIndex === lastIndex) setFrameIndex(0);
+                setPlaying(value => !value);
+              }}
+              disabled={loading || lastIndex < 1}
+              style={({ pressed }) => [styles.controlBtn, (loading || lastIndex < 1) && { opacity: 0.4 }, pressed && { opacity: 0.7 }]}
+              accessibilityRole="button"
+              accessibilityLabel={playing ? 'Zatrzymaj animację opadów' : 'Odtwórz animację opadów'}
+            >
+              <Icon name={playing ? 'pause' : 'play'} size={17} color="#f4f4f5" strokeWidth={2.2} />
+            </Pressable>
+            <RangeSlider
+              value={frameIndex}
+              min={0}
+              max={lastIndex}
+              disabled={loading || lastIndex < 1}
+              onChange={value => {
+                setPlaying(false);
+                setFrameIndex(value);
+              }}
+              accessibilityLabel={isForecast ? 'Godzina prognozy opadów' : 'Godzina obrazu radarowego'}
+              accessibilityValueText={currentTime}
+            />
+          </View>
+        </>
+      ) : null}
+
+      {hasCoordinates ? (
+        isForecast ? (
+          <View style={styles.precipLegendRow}>
+            <View
+              style={styles.precipLegend}
+              accessibilityLabel="Skala natężenia opadów od 0 do 64 mm/h"
+            >
+              <LinearGradient
+                colors={['#eff6ff', '#50aaff', '#329bff', '#008cff', '#ffc800', '#ff5000']}
+                locations={[0, 0.25, 0.45, 0.65, 0.83, 1]}
+                start={{ x: 0, y: 0.5 }}
+                end={{ x: 1, y: 0.5 }}
+                style={styles.precipBar}
+              />
+              <View style={styles.precipLabels}>
+                <Text style={[styles.precipLabel, { left: 0 }]}>0</Text>
+                <Text style={[styles.precipLabel, { left: '25%', transform: [{ translateX: -3 }] }]}>4</Text>
+                <Text style={[styles.precipLabel, { left: '45%', transform: [{ translateX: -3 }] }]}>8</Text>
+                <Text style={[styles.precipLabel, { left: '65%', transform: [{ translateX: -6 }] }]}>16</Text>
+                <Text style={[styles.precipLabel, { right: 0 }]}>64 mm/h</Text>
+              </View>
+            </View>
+            <Text style={styles.link} onPress={() => void Linking.openURL(WEATHERAPI_URL)}>WeatherAPI.com</Text>
+          </View>
+        ) : (
+          <View style={styles.radarLegendRow}>
+            <Text style={styles.radarLegendText}>Ciemny obszar oznacza brak zasięgu</Text>
+            <Text style={styles.link} onPress={() => void Linking.openURL(RAINVIEWER_URL)}>RainViewer</Text>
+          </View>
+        )
+      ) : null}
+    </>
+  );
+
   return (
     <Modal visible animationType="fade" transparent statusBarTranslucent onRequestClose={onClose}>
       <View style={styles.root}>
-        <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Zamknij mapę opadów" />
-        <View style={styles.dialog} accessibilityLabel="Opady i chmury">
-          <View style={styles.header}>
+        <Pressable style={styles.backdrop} onPress={onClose} accessibilityRole="button" accessibilityLabel="Zamknij mapę opadów" />
+        <View style={[styles.dialog, isLandscapeCompact && styles.dialogLandscape]} accessibilityLabel="Opady i chmury">
+          <View style={[styles.header, isLandscapeCompact && styles.headerLandscape]}>
             <View style={styles.headerText}>
               <Text style={styles.title}>Opady i chmury</Text>
               <Text style={styles.city} numberOfLines={1}>{cityName}</Text>
@@ -193,14 +350,16 @@ export function RadarModal({ cityName, latitude, longitude, timezone, onClose }:
               <Pressable
                 onPress={refreshMap}
                 disabled={loading || !hasCoordinates}
-                style={({ pressed }) => [styles.controlBtn, (loading || !hasCoordinates) && { opacity: 0.4 }, pressed && { opacity: 0.7 }]}
+                style={({ pressed }) => [styles.controlBtn, isLandscapeCompact && styles.controlBtnCompact, (loading || !hasCoordinates) && { opacity: 0.4 }, pressed && { opacity: 0.7 }]}
+                accessibilityRole="button"
                 accessibilityLabel="Odśwież mapę opadów"
               >
                 <Icon name="refresh-cw" size={17} color="#f4f4f5" strokeWidth={2.2} />
               </Pressable>
               <Pressable
                 onPress={onClose}
-                style={({ pressed }) => [styles.controlBtn, pressed && { opacity: 0.7 }]}
+                style={({ pressed }) => [styles.controlBtn, isLandscapeCompact && styles.controlBtnCompact, pressed && { opacity: 0.7 }]}
+                accessibilityRole="button"
                 accessibilityLabel="Zamknij mapę opadów"
               >
                 <Icon name="x" size={19} color="#f4f4f5" strokeWidth={2.2} />
@@ -208,189 +367,55 @@ export function RadarModal({ cityName, latitude, longitude, timezone, onClose }:
             </View>
           </View>
 
-          <View style={styles.mapWrap}>
-            {hasCoordinates ? (
-              <>
-                <RadarMap
-                  ref={mapRef}
-                  latitude={latitude}
-                  longitude={longitude}
-                  mode={mode}
-                  tileUrl={tileUrl}
-                  cloudUrl={cloudUrl}
-                  onTileStatus={setTileStatus}
-                  onCloudStatus={setCloudStatus}
-                />
-                <Pressable
-                  onPress={() => mapRef.current?.recenter()}
-                  style={({ pressed }) => [styles.recenterBtn, pressed && { opacity: 0.75 }]}
-                  accessibilityLabel="Wyśrodkuj mapę na mieście"
-                >
-                  <Icon name="crosshair" size={18} color="#f4f4f5" strokeWidth={2.2} />
-                </Pressable>
-                <Pressable
-                  onPress={() => void Linking.openURL(OSM_COPYRIGHT_URL)}
-                  style={styles.attribution}
-                  accessibilityLabel="© OpenStreetMap"
-                >
-                  <Text style={styles.attributionText}>© OpenStreetMap</Text>
-                </Pressable>
-              </>
-            ) : (
-              <View style={styles.mapFallback}>
-                <Text style={styles.mapFallbackText}>Brak współrzędnych dla tego miasta.</Text>
-              </View>
-            )}
-          </View>
-
-          <View style={styles.footer}>
-            {hasCoordinates ? (
-              <View style={styles.cloudToggleRow}>
-                <Pressable
-                  onPress={() => {
-                    setPlaying(false);
-                    if (!showClouds) {
-                      setCloudLoading(true);
-                      setCloudError(null);
-                    }
-                    setShowClouds(value => !value);
-                  }}
-                  style={[styles.cloudToggle, showClouds && styles.cloudToggleActive]}
-                  accessibilityRole="button"
-                  accessibilityState={{ checked: showClouds }}
-                  accessibilityLabel={`Chmury ${showClouds ? 'włączone' : 'wyłączone'}`}
-                >
-                  <Text style={[styles.cloudToggleText, showClouds && { color: '#ffffff' }]}>
-                    Chmury{showClouds ? ' ✓' : ''}
-                  </Text>
-                </Pressable>
-                <View
-                  style={styles.cloudLegend}
-                  accessibilityLabel="Zachmurzenie: od ciemnego 0% do jasnego 100%"
-                >
-                  <Text style={styles.legendText}>0%</Text>
-                  <LinearGradient
-                    colors={['#18181b', '#ffffff']}
-                    start={{ x: 0, y: 0.5 }}
-                    end={{ x: 1, y: 0.5 }}
-                    style={styles.cloudLegendBar}
+          <View style={[styles.body, isLandscapeCompact && styles.bodyLandscape]}>
+            <View style={styles.mapWrap}>
+              {hasCoordinates ? (
+                <>
+                  <RadarMap
+                    ref={mapRef}
+                    latitude={latitude}
+                    longitude={longitude}
+                    mode={mode}
+                    tileUrl={tileUrl}
+                    cloudUrl={cloudUrl}
+                    onTileStatus={setTileStatus}
+                    onCloudStatus={setCloudStatus}
                   />
-                  <Text style={styles.legendText}>100%</Text>
-                </View>
-              </View>
-            ) : null}
-
-            {showClouds && hasCoordinates ? (
-              cloudLoading ? (
-                <Text style={styles.cloudStatus}>Pobieranie zachmurzenia…</Text>
-              ) : cloudError ? (
-                <Text style={styles.cloudStatus}>{cloudError}</Text>
-              ) : cloudTime === undefined ? (
-                <Text style={styles.cloudStatus}>Brak prognozy chmur dla tej godziny.</Text>
-              ) : cloudStatus === 'error' ? (
-                <Text style={styles.cloudStatus}>Nie udało się wczytać mapy zachmurzenia.</Text>
-              ) : (
-                <Text style={styles.cloudStatus}>
-                  Chmury · prognoza {cloudForecastLabel}{cloudLoadingSuffix} ·{' '}
-                  <Text style={styles.link} onPress={() => void Linking.openURL(ECCC_URL)}>ECCC / GDPS</Text>
-                </Text>
-              )
-            ) : null}
-
-            {hasCoordinates ? (
-              <View style={styles.segment} accessibilityLabel="Rodzaj mapy opadów">
-                {(['forecast', 'radar'] as const).map(option => {
-                  const active = mode === option;
-                  return (
-                    <Pressable
-                      key={option}
-                      onPress={() => selectMode(option)}
-                      style={[styles.segmentBtn, active && styles.segmentBtnActive]}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: active }}
-                      accessibilityLabel={MODE_LABELS[option]}
-                    >
-                      <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
-                        {MODE_LABELS[option]}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            ) : null}
-
-            {status ? <Text style={styles.statusText}>{status}</Text> : null}
-
-            {hasCoordinates && time !== undefined ? (
-              <>
-                <View style={styles.timeRow}>
-                  <Text style={styles.timeText}>
-                    {isForecast ? 'Prognoza' : 'Pomiar'}{' '}
-                    <Text style={styles.timeStrong}>{currentTime}</Text>
-                  </Text>
-                  <Text style={[styles.timeText, styles.timeMuted]}>
-                    {isForecast ? 'Do' : 'Najnowszy obraz'} {endTime}
-                  </Text>
-                </View>
-                <View style={styles.sliderRow}>
                   <Pressable
-                    onPress={() => {
-                      if (!playing && frameIndex === lastIndex) setFrameIndex(0);
-                      setPlaying(value => !value);
-                    }}
-                    disabled={loading || lastIndex < 1}
-                    style={({ pressed }) => [styles.controlBtn, (loading || lastIndex < 1) && { opacity: 0.4 }, pressed && { opacity: 0.7 }]}
-                    accessibilityLabel={playing ? 'Zatrzymaj animację opadów' : 'Odtwórz animację opadów'}
+                    onPress={() => mapRef.current?.recenter()}
+                    style={({ pressed }) => [styles.recenterBtn, pressed && { opacity: 0.75 }]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Wyśrodkuj mapę na mieście"
                   >
-                    <Icon name={playing ? 'pause' : 'play'} size={17} color="#f4f4f5" strokeWidth={2.2} />
+                    <Icon name="crosshair" size={18} color="#f4f4f5" strokeWidth={2.2} />
                   </Pressable>
-                  <RangeSlider
-                    value={frameIndex}
-                    min={0}
-                    max={lastIndex}
-                    disabled={loading || lastIndex < 1}
-                    onChange={value => {
-                      setPlaying(false);
-                      setFrameIndex(value);
-                    }}
-                    accessibilityLabel={isForecast ? 'Godzina prognozy opadów' : 'Godzina obrazu radarowego'}
-                    accessibilityValueText={currentTime}
-                  />
-                </View>
-              </>
-            ) : null}
-
-            {hasCoordinates ? (
-              isForecast ? (
-                <View style={styles.precipLegendRow}>
-                  <View
-                    style={styles.precipLegend}
-                    accessibilityLabel="Skala natężenia opadów od 0 do 64 mm/h"
+                  <Pressable
+                    onPress={() => void Linking.openURL(OSM_COPYRIGHT_URL)}
+                    style={styles.attribution}
+                    accessibilityRole="link"
+                    accessibilityLabel="© OpenStreetMap"
                   >
-                    <LinearGradient
-                      colors={['#eff6ff', '#50aaff', '#329bff', '#008cff', '#ffc800', '#ff5000']}
-                      locations={[0, 0.25, 0.45, 0.65, 0.83, 1]}
-                      start={{ x: 0, y: 0.5 }}
-                      end={{ x: 1, y: 0.5 }}
-                      style={styles.precipBar}
-                    />
-                    <View style={styles.precipLabels}>
-                      <Text style={[styles.precipLabel, { left: 0 }]}>0</Text>
-                      <Text style={[styles.precipLabel, { left: '25%', transform: [{ translateX: -3 }] }]}>4</Text>
-                      <Text style={[styles.precipLabel, { left: '45%', transform: [{ translateX: -3 }] }]}>8</Text>
-                      <Text style={[styles.precipLabel, { left: '65%', transform: [{ translateX: -6 }] }]}>16</Text>
-                      <Text style={[styles.precipLabel, { right: 0 }]}>64 mm/h</Text>
-                    </View>
-                  </View>
-                  <Text style={styles.link} onPress={() => void Linking.openURL(WEATHERAPI_URL)}>WeatherAPI.com</Text>
-                </View>
+                    <Text style={styles.attributionText}>© OpenStreetMap</Text>
+                  </Pressable>
+                </>
               ) : (
-                <View style={styles.radarLegendRow}>
-                  <Text style={styles.radarLegendText}>Ciemny obszar oznacza brak zasięgu</Text>
-                  <Text style={styles.link} onPress={() => void Linking.openURL(RAINVIEWER_URL)}>RainViewer</Text>
+                <View style={styles.mapFallback}>
+                  <Text style={styles.mapFallbackText}>Brak współrzędnych dla tego miasta.</Text>
                 </View>
-              )
-            ) : null}
+              )}
+            </View>
+
+            {isLandscapeCompact ? (
+              <ScrollView
+                style={[styles.footerLandscape, { width: Math.min(285, Math.max(230, Math.round(winW * 0.39))) }]}
+                contentContainerStyle={styles.footerLandscapeContent}
+                showsVerticalScrollIndicator={false}
+              >
+                {controlsContent}
+              </ScrollView>
+            ) : (
+              <View style={styles.footer}>{controlsContent}</View>
+            )}
           </View>
         </View>
       </View>
@@ -479,6 +504,13 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     boxShadow: '0px 14px 28px rgba(0, 0, 0, 0.85)',
   },
+  dialogLandscape: {
+    width: '96%',
+    maxWidth: 960,
+    height: '94%',
+    maxHeight: undefined,
+    borderRadius: 20,
+  },
   header: {
     flexShrink: 0,
     flexDirection: 'row',
@@ -489,6 +521,33 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     borderBottomWidth: 1,
     borderBottomColor: 'rgba(255,255,255,0.10)',
+  },
+  headerLandscape: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  controlBtnCompact: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+  },
+  body: {
+    flex: 1,
+    minHeight: 0,
+  },
+  bodyLandscape: {
+    flexDirection: 'row',
+  },
+  footerLandscape: {
+    flexGrow: 0,
+    flexShrink: 0,
+    borderLeftWidth: 1,
+    borderLeftColor: 'rgba(255,255,255,0.10)',
+  },
+  footerLandscapeContent: {
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
   },
   headerText: {
     flex: 1,

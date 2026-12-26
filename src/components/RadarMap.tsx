@@ -62,7 +62,7 @@ export const RadarMap = forwardRef<RadarMapHandle, RadarMapProps>(function Radar
       <WebView<object>
         ref={webRef}
         source={{ html }}
-        originWhitelist={['*']}
+        originWhitelist={['about:*', 'data:*']}
         javaScriptEnabled
         domStorageEnabled
         scrollEnabled={false}

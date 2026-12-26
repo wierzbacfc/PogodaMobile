@@ -19,6 +19,8 @@ interface DailyForecastListProps {
   todayDateKey: string;
   currentIdx: number;
   dailyStartIdx: number;
+  isExpanded?: boolean;
+  onExpandedChange?: (expanded: boolean) => void;
 }
 
 function buildRingSvg(prob: number | null): string {
@@ -67,8 +69,16 @@ export function DailyForecastList({
   todayDateKey,
   currentIdx,
   dailyStartIdx,
+  isExpanded,
+  onExpandedChange,
 }: DailyForecastListProps) {
-  const [isExpanded14, setIsExpanded14] = useState(false);
+  const [localExpanded, setLocalExpanded] = useState(false);
+  const isExpanded14 = isExpanded ?? localExpanded;
+  const toggleExpanded14 = () => {
+    const next = !isExpanded14;
+    if (onExpandedChange) onExpandedChange(next);
+    else setLocalExpanded(next);
+  };
   const [expandedDate, setExpandedDate] = useState<string | null>(null);
 
   const totalDays = Math.min(14, Math.max(0, daily.time.length - dailyStartIdx));
@@ -250,7 +260,7 @@ export function DailyForecastList({
       })}
 
       {totalDays > 7 ? (
-        <Pressable onPress={() => setIsExpanded14(prev => !prev)} style={styles.expand14Btn}>
+        <Pressable onPress={toggleExpanded14} style={styles.expand14Btn} accessibilityState={{ expanded: isExpanded14 }}>
           <Text style={styles.expand14Text}>
             {isExpanded14
               ? 'Zwiń do 7 dni'

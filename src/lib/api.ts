@@ -5,6 +5,31 @@ const GEO_BASE = 'https://geocoding-api.open-meteo.com/v1';
 const WEATHER_BASE = 'https://api.open-meteo.com/v1';
 const AIR_QUALITY_BASE = 'https://air-quality-api.open-meteo.com/v1';
 
+export const WEATHER_TIMEOUT_MS = 12_000;
+export const AUXILIARY_TIMEOUT_MS = 6_000;
+export const GEO_SEARCH_TIMEOUT_MS = 10_000;
+
+export async function fetchWithTimeout(
+  url: string,
+  timeoutMs: number,
+  init?: RequestInit,
+): Promise<Response> {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const externalSignal = init?.signal;
+  const onExternalAbort = () => controller?.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) controller?.abort();
+    else externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+  const timeout = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    return await fetch(url, { ...init, signal: controller?.signal ?? externalSignal });
+  } finally {
+    if (timeout) clearTimeout(timeout);
+    if (externalSignal) externalSignal.removeEventListener('abort', onExternalAbort);
+  }
+}
+
 function limitForecast<T extends { time: string[] }>(series: T, length: number): T {
   if (length < 0 || length >= series.time.length) return series;
   return Object.fromEntries(
@@ -84,16 +109,10 @@ export async function searchCity(query: string): Promise<GeocodingResult[]> {
     language: 'pl',
     format: 'json',
   });
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 10000);
-  try {
-    const res = await fetch(`${GEO_BASE}/search?${params.toString()}`, { signal: controller.signal });
-    if (!res.ok) throw new Error('Nie udało się wyszukać miasta');
-    const data = await res.json();
-    return data.results || [];
-  } finally {
-    clearTimeout(timeout);
-  }
+  const res = await fetchWithTimeout(`${GEO_BASE}/search?${params.toString()}`, GEO_SEARCH_TIMEOUT_MS);
+  if (!res.ok) throw new Error('Nie udało się wyszukać miasta');
+  const data = await res.json();
+  return data.results || [];
 }
 
 export async function fetchWeatherData(lat: number, lon: number): Promise<OpenMeteoResponse> {
@@ -109,7 +128,7 @@ export async function fetchWeatherData(lat: number, lon: number): Promise<OpenMe
     wind_speed_unit: 'kmh',
   });
 
-  const res = await fetch(`${WEATHER_BASE}/forecast?${params.toString()}`);
+  const res = await fetchWithTimeout(`${WEATHER_BASE}/forecast?${params.toString()}`, WEATHER_TIMEOUT_MS);
   if (!res.ok) throw new Error('Nie udało się pobrać prognozy');
   const data = prepareWeatherData(await res.json());
   if (!data) throw new Error('Brak danych pogodowych');
@@ -126,7 +145,7 @@ export async function fetchAirQuality(lat: number, lon: number): Promise<AirQual
       forecast_days: '2',
       timezone: 'auto',
     });
-    const res = await fetch(`${AIR_QUALITY_BASE}/air-quality?${params.toString()}`);
+    const res = await fetchWithTimeout(`${AIR_QUALITY_BASE}/air-quality?${params.toString()}`, AUXILIARY_TIMEOUT_MS);
     if (!res.ok) return null;
     const data = await res.json();
     if (!data?.current) return null;
@@ -170,7 +189,10 @@ export async function reverseGeocode(lat: number, lon: number): Promise<string |
       longitude: lon.toString(),
       localityLanguage: 'pl',
     });
-    const res = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?${params.toString()}`);
+    const res = await fetchWithTimeout(
+      `https://api.bigdatacloud.net/data/reverse-geocode-client?${params.toString()}`,
+      AUXILIARY_TIMEOUT_MS,
+    );
     if (!res.ok) return null;
     const data = await res.json();
     return data.city || data.locality || data.principalSubdivision || null;

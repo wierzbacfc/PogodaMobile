@@ -21,6 +21,7 @@ import {
   getCurrentHourIndex,
   getDailyIndexForDate,
   getDateKeyFromHour,
+  getLastWeatherHourIndex,
 } from '../lib/utils';
 import { DailyForecastList } from './DailyForecastList';
 import { DetailsGrid } from './DetailsGrid';
@@ -34,10 +35,13 @@ interface CitySlideProps {
   weather?: WeatherResult;
   loading: boolean;
   failed: boolean;
+  now: number;
   refreshing?: boolean;
   onRefresh: () => void;
   onOpenCities: () => void;
   onOpenLandscape: (cityKey: string, hourIso?: string | null) => void;
+  showSecondWeek: boolean;
+  onShowSecondWeekChange: (show: boolean) => void;
   commuteHours: CommuteHours;
   onChangeCommuteHours: (next: CommuteHours) => void;
 }
@@ -110,19 +114,28 @@ export const CitySlide = React.memo(function CitySlide({
   weather,
   loading,
   failed,
+  now,
   refreshing = false,
   onRefresh,
   onOpenCities,
   onOpenLandscape,
+  showSecondWeek,
+  onShowSecondWeekChange,
   commuteHours,
   onChangeCommuteHours,
 }: CitySlideProps) {
   const currentIdx = useMemo(
-    () => (weather ? getCurrentHourIndex(weather.hourly.time, weather.timezone) : -1),
-    [weather],
+    () => (weather ? getCurrentHourIndex(weather.hourly.time, weather.timezone, new Date(now)) : -1),
+    [weather, now],
   );
   const hasWeather = !!weather && currentIdx >= 0;
-  const historicalIdx = !hasWeather && weather ? lastHourIndexWithData(weather) : -1;
+  const historicalIdx =
+    !hasWeather && weather
+      ? (() => {
+          const lastIdx = getLastWeatherHourIndex(weather.hourly.time, weather.timezone, new Date(now));
+          return lastIdx >= 0 ? lastIdx : lastHourIndexWithData(weather);
+        })()
+      : -1;
   const historicalTime = historicalIdx >= 0 ? weather?.hourly.time[historicalIdx] : undefined;
   const historicalTemp = historicalIdx >= 0 ? weather?.hourly.temperature_2m[historicalIdx] : null;
 
@@ -215,6 +228,7 @@ export const CitySlide = React.memo(function CitySlide({
             airQuality={weather!.airQuality}
             lastUpdated={weather!.meta.fetchedAt}
             isFromCache={weather!.meta.fromCache}
+            isFallback={weather!.meta.isFallback || failed}
             isRefreshing={loading}
             onRefresh={onRefresh}
             onOpenCities={onOpenCities}
@@ -232,6 +246,8 @@ export const CitySlide = React.memo(function CitySlide({
             todayDateKey={todayDateKey}
             currentIdx={currentIdx}
             dailyStartIdx={dailyIdx}
+            isExpanded={showSecondWeek}
+            onExpandedChange={onShowSecondWeekChange}
           />
           <View onLayout={handleGridLayout}>
             <DetailsGrid
@@ -240,6 +256,7 @@ export const CitySlide = React.memo(function CitySlide({
               currentIdx={currentIdx}
               dailyIdx={dailyIdx}
               utcOffsetSeconds={weather!.utc_offset_seconds}
+              now={now}
               onBubbleLayout={handleBubbleLayout}
             />
           </View>

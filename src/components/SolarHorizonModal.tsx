@@ -81,12 +81,16 @@ export function SolarHorizonModal({ visible, onClose, location }: SolarHorizonMo
       });
       return;
     }
+    const timer = setTimeout(() => request.abort(), 10_000);
     getTwoHourSunshineNowcast(latitude, longitude, new Date(), request.signal)
       .then(data => {
         if (!request.signal.aborted) setForecast({ locationKey, data });
       })
       .catch(() => {
         if (!request.signal.aborted) setForecast({ locationKey, data: null });
+      })
+      .finally(() => {
+        clearTimeout(timer);
       });
   }, [latitude, longitude, locationKey]);
 
@@ -106,7 +110,11 @@ export function SolarHorizonModal({ visible, onClose, location }: SolarHorizonMo
   };
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || !loading) {
+      spin.stopAnimation();
+      spin.setValue(0);
+      return;
+    }
     spin.setValue(0);
     const loop = Animated.loop(
       Animated.timing(spin, {
@@ -118,7 +126,7 @@ export function SolarHorizonModal({ visible, onClose, location }: SolarHorizonMo
     );
     loop.start();
     return () => loop.stop();
-  }, [visible, spin]);
+  }, [visible, loading, spin]);
 
   const refreshRotate = spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
 

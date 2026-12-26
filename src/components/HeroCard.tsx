@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Weather3DIcon } from '../icons/Weather3DIcon';
 import {
@@ -32,6 +32,7 @@ interface HeroCardProps {
   airQuality?: AirQualityData | null;
   lastUpdated?: number;
   isFromCache?: boolean;
+  isFallback?: boolean;
   isRefreshing?: boolean;
   onRefresh: () => void;
   onOpenCities: () => void;
@@ -47,6 +48,26 @@ function getVerdictColors(verdict: CommuteVerdict) {
     return { bg: 'rgba(245,158,11,0.2)', border: 'rgba(251,191,36,0.4)', text: '#fcd34d' };
   }
   return { bg: 'rgba(244,63,94,0.2)', border: 'rgba(251,113,133,0.4)', text: '#fda4af' };
+}
+
+function formatBikeScheduleForBar(schedule: string, narrow: boolean): string {
+  if (!narrow) return schedule;
+  return schedule.replace(/(\d{2}):00/g, '$1');
+}
+
+function formatBikeReasonForBar(reason: string, narrow: boolean): string {
+  if (!narrow) return reason;
+  const aqiElevated = /^Podwyższone AQI \((\d+)\)$/i.exec(reason);
+  if (aqiElevated) return `AQI ${aqiElevated[1]}`;
+  const aqiPoor = /^Słabe powietrze \(AQI (\d+)\)$/i.exec(reason);
+  if (aqiPoor) return `AQI ${aqiPoor[1]}`;
+  const rainRisk = /^Ryzyko opadów \((\d+%)\)$/i.exec(reason);
+  if (rainRisk) return `Opady ${rainRisk[1]}`;
+  const windGusts = /^Porywy wiatru \(([^)]+)\)$/i.exec(reason);
+  if (windGusts) return `Wiatr ${windGusts[1]}`;
+  if (reason === 'Brak danych o powietrzu') return 'Brak AQI';
+  if (reason === 'Możliwe utrudnienia') return 'Utrudnienia';
+  return reason;
 }
 
 function formatUpdatedAt(ts: number, olderDay: boolean): string {
@@ -93,6 +114,7 @@ export function HeroCard({
   airQuality,
   lastUpdated,
   isFromCache = false,
+  isFallback = false,
   isRefreshing = false,
   onRefresh,
   onOpenCities,
@@ -102,6 +124,9 @@ export function HeroCard({
   const [expandedCard, setExpandedCard] = useState<'bike' | null>(null);
   const [hoursDialogOpen, setHoursDialogOpen] = useState(false);
   const [spin] = useState(() => new Animated.Value(0));
+  const { width: viewportW } = useWindowDimensions();
+  const isNarrowBar = viewportW < 380;
+  const isUltraNarrowBar = viewportW < 340;
 
   useEffect(() => {
     if (!isRefreshing) {
@@ -135,11 +160,9 @@ export function HeroCard({
   );
 
   const displaySubtitle =
-    location.source === 'gps'
-      ? getLocationSourceLabel('gps')
-      : location.source === 'default'
-        ? getLocationSourceLabel('default')
-        : location.admin1 || '';
+    location.source === 'gps' || location.source === 'last' || location.source === 'default'
+      ? getLocationSourceLabel(location.source)
+      : location.admin1 || '';
 
   const isOlderDay = useMemo(() => {
     if (!lastUpdated) return false;
@@ -154,9 +177,9 @@ export function HeroCard({
     return () => clearInterval(id);
   }, []);
   const isStaleCache = isFromCache && (!lastUpdated || clockNow - lastUpdated > 15 * 60 * 1000);
-  const isSaved = isFromCache || isStaleCache;
+  const isSaved = isFallback || isStaleCache;
   const refreshLabel = lastUpdated
-    ? `${isSaved ? 'Zapis' : ''}${isSaved ? ' · ' : ''}${formatUpdatedAt(lastUpdated, isOlderDay)}`
+    ? `${isSaved ? 'Zapis · ' : ''}${formatUpdatedAt(lastUpdated, isOlderDay || isFallback)}`
     : 'Odśwież';
 
   const hasRange = minTemp !== null && maxTemp !== null;
@@ -283,22 +306,25 @@ export function HeroCard({
       {/* 4. Commute / Rower Bar */}
       <Pressable
         onPress={() => setExpandedCard(prev => (prev === 'bike' ? null : 'bike'))}
-        style={[styles.bikeBar, expandedCard === 'bike' && styles.bikeBarOpen]}
+        style={[styles.bikeBar, isUltraNarrowBar && styles.bikeBarCompact, expandedCard === 'bike' && styles.bikeBarOpen]}
+        accessibilityRole="button"
         accessibilityState={{ expanded: expandedCard === 'bike' }}
       >
         <View style={styles.bikeLeft}>
           <View style={styles.bikeIconBox}>
             <Icon name="bike" size={12} color="#34d399" strokeWidth={2.2} />
           </View>
-          <Text style={styles.bikeSchedule} numberOfLines={1}>
-            Rower • {commute.compactSchedule}
+          <Text style={[styles.bikeSchedule, isUltraNarrowBar && styles.bikeScheduleCompact]} numberOfLines={1}>
+            {isUltraNarrowBar && commute.compactSchedule.length > 10
+              ? formatBikeScheduleForBar(commute.compactSchedule, true)
+              : `Rower • ${formatBikeScheduleForBar(commute.compactSchedule, isNarrowBar)}`}
           </Text>
         </View>
 
         <View style={styles.bikeRight}>
-          <View style={[styles.bikeBadge, { backgroundColor: verdictColorsFor(commute.canRideOverall).bg, borderColor: verdictColorsFor(commute.canRideOverall).border }]}>
-            <Text style={[styles.bikeBadgeText, { color: verdictColorsFor(commute.canRideOverall).text }]}>
-              {commute.compactReason}
+          <View style={[styles.bikeBadge, isNarrowBar && styles.bikeBadgeCompact, { backgroundColor: verdictColorsFor(commute.canRideOverall).bg, borderColor: verdictColorsFor(commute.canRideOverall).border }]}>
+            <Text style={[styles.bikeBadgeText, { color: verdictColorsFor(commute.canRideOverall).text }]} numberOfLines={1}>
+              {formatBikeReasonForBar(commute.compactReason, isNarrowBar)}
             </Text>
           </View>
           <Icon
@@ -670,6 +696,9 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.1)',
     marginTop: 4,
   },
+  bikeBarCompact: {
+    paddingHorizontal: 9,
+  },
   bikeBarOpen: {
     borderColor: 'rgba(52,211,153,0.6)',
     backgroundColor: 'rgba(255,255,255,0.08)',
@@ -699,6 +728,9 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
     flexShrink: 1,
   },
+  bikeScheduleCompact: {
+    fontSize: 10.5,
+  },
   bikeRight: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -711,6 +743,11 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: 6,
     borderWidth: 1,
+    maxWidth: 165,
+  },
+  bikeBadgeCompact: {
+    paddingHorizontal: 6,
+    maxWidth: 126,
   },
   bikeBadgeText: {
     fontSize: 9.5,

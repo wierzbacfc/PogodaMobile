@@ -7,6 +7,23 @@ const SAVED_CITIES_KEY = 'pogoda_mobile:saved_cities:v1';
 const WEATHER_CACHE_KEY = 'pogoda_mobile:weather_cache:v1';
 const WIDGET_SNAPSHOT_KEY = 'pogoda_mobile:widget_snapshot:v1';
 const COMMUTE_HOURS_KEY = 'pogoda_mobile:commute_hours:v1';
+const SHOW_SECOND_WEEK_KEY = 'pogoda_mobile:show_second_week:v1';
+
+export async function loadShowSecondWeek(): Promise<boolean> {
+  try {
+    return (await AsyncStorage.getItem(SHOW_SECOND_WEEK_KEY)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export async function saveShowSecondWeek(show: boolean): Promise<void> {
+  try {
+    await AsyncStorage.setItem(SHOW_SECOND_WEEK_KEY, show ? '1' : '0');
+  } catch {
+    // Ignore storage error
+  }
+}
 
 export async function loadCommuteHours(): Promise<CommuteHours> {
   try {
@@ -46,7 +63,11 @@ export async function loadLastGpsLocation(): Promise<SavedLocation> {
     if (!raw) return DEFAULT_LOCATION;
     const parsed = JSON.parse(raw) as SavedLocation;
     if (typeof parsed.latitude === 'number' && typeof parsed.longitude === 'number' && parsed.name) {
-      return parsed;
+      return {
+        ...parsed,
+        // Until a fresh GPS fix succeeds this session, mark stored GPS as "Ostatnia pozycja".
+        source: parsed.source === 'gps' ? 'last' : parsed.source,
+      };
     }
     return DEFAULT_LOCATION;
   } catch {
@@ -126,7 +147,7 @@ export async function countCachedWeather(locationKeys: string[]): Promise<number
 }
 
 export function cityKey(loc: SavedLocation): string {
-  return loc.source === 'gps' || loc.source === 'default'
+  return loc.source === 'gps' || loc.source === 'last' || loc.source === 'default'
     ? 'gps'
     : makeLocationKey(loc.latitude, loc.longitude);
 }

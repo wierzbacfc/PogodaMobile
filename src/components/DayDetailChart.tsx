@@ -7,6 +7,7 @@ import {
   formatPrecipitationProbability,
   formatTemp,
   getCloudCoverInfo,
+  getGappedChartPaths,
   getSmoothTempColor,
   getSmoothWindColor,
   getSvgSpline,
@@ -125,18 +126,14 @@ export function DayDetailChart({ dateStr, isToday, currentIdx, hourly }: DayDeta
     const tempPoints = hours.map((h, i) => ({ x: i * COL_WIDTH + COL_WIDTH / 2, y: getTempY(h.temp) }));
     const cloudPoints = hours.map((h, i) => ({ x: i * COL_WIDTH + COL_WIDTH / 2, y: getCloudY(h.cloudCover) }));
 
-    const validTempPoints = tempPoints.filter((_, i) => hours[i].hasTemp);
-    const tempSplineD = validTempPoints.length >= 2 ? getSvgSpline(validTempPoints) : '';
+    const tempPaths = getGappedChartPaths(tempPoints, index => hours[index].hasTemp, getSvgSpline);
+    const tempSplineD = tempPaths.line;
     const cloudSplineD = cloudPoints.length >= 2 ? getSvgSpline(cloudPoints) : '';
 
     const firstX = tempPoints[0]?.x ?? 0;
     const lastX = tempPoints[tempPoints.length - 1]?.x ?? chartWidth;
-    const firstValidX = validTempPoints[0]?.x ?? firstX;
-    const lastValidX = validTempPoints[validTempPoints.length - 1]?.x ?? lastX;
 
-    const tempAreaD = tempSplineD
-      ? `${tempSplineD} L ${lastValidX.toFixed(1)} 58 L ${firstValidX.toFixed(1)} 58 Z`
-      : '';
+    const tempAreaD = tempPaths.area(58);
     const cloudAreaD = cloudSplineD
       ? `M ${firstX.toFixed(1)} 0 L ${cloudSplineD.slice(1)} L ${lastX.toFixed(1)} 0 Z`
       : '';

@@ -1,6 +1,7 @@
 import type { WeatherKind, WidgetHourPoint, WidgetSnapshot } from '../lib/types';
 import { getSmoothTempColor } from '../lib/utils';
 import { getWeatherInfo, type WeatherIconType } from '../lib/weather-codes';
+import { formatWidgetUpdatedLabel } from '../lib/widget-snapshot';
 import { WIDGET_ICONS_3D } from './widget-icons-3d';
 
 /* ═══════════════════════════════════════════════════════════════════════
@@ -183,6 +184,7 @@ function buildGrafit1x1(s: WidgetSnapshot, boxH: number): string {
       ? `translate(${((96 * (1 - scale)) / 2).toFixed(2)} 0) scale(${scale.toFixed(4)})`
       : `translate(0 ${((h - 96) / 2).toFixed(2)})`;
 
+  const updatedInfo = formatWidgetUpdatedLabel(s.fetchedAt, s.updatedLabel);
   const hi = s.maxTemp != null ? `↑${fmtDay(s.maxTemp)}` : '';
   const lo = s.minTemp != null ? `↓${fmtDay(s.minTemp)}` : '';
   const longRange = hi.length + lo.length > 7;
@@ -190,7 +192,8 @@ function buildGrafit1x1(s: WidgetSnapshot, boxH: number): string {
   const hiLoFont = longRange ? 6.4 : 7.3;
   const hiLoGap = longRange ? 2 : 3;
   const hiLoW = (hi.length + lo.length) * hiLoFont * 0.55 + hiLoGap;
-  const cityMax = 85 - 11 - hiLoW - 4;
+  const staleOffset = updatedInfo.isStale ? 6.5 : 0;
+  const cityMax = 85 - 11 - hiLoW - 4 - staleOffset;
   const city = fitText(s.cityName, cityMax, cityFont, 0.58);
 
   const tv = fmtTemp(s.currentTemp);
@@ -277,7 +280,8 @@ function buildGrafit1x1(s: WidgetSnapshot, boxH: number): string {
     <rect x="0" y="0" width="96" height="${H}" fill="url(#${id}s)"/>
   </g>
   <g transform="${contentTransform}">
-    <text x="11" y="16.5" fill="#ffffff" font-family="sans-serif" font-size="${cityFont}" font-weight="700">${esc(city)}</text>
+    ${updatedInfo.isStale ? `<circle cx="13.5" cy="13.2" r="2.3" fill="#fbbf24"/>` : ''}
+    <text x="${updatedInfo.isStale ? '18.5' : '11'}" y="16.5" fill="${updatedInfo.isStale ? '#fde68a' : '#ffffff'}" font-family="sans-serif" font-size="${cityFont}" font-weight="700">${esc(city)}</text>
     <text x="85" y="16.5" text-anchor="end" font-family="sans-serif" font-size="${hiLoFont}" font-weight="700"><tspan fill="${st.accent}">${esc(hi)}</tspan><tspan dx="${hiLoGap}" fill="rgba(255,255,255,0.56)">${esc(lo)}</tspan></text>
     <ellipse cx="${icoCx.toFixed(1)}" cy="${icoCy.toFixed(1)}" rx="${(icoS * 0.5).toFixed(1)}" ry="${(icoS * 0.46).toFixed(1)}" fill="${rgba(st.glow, 0.18)}"/>
     ${icons.use(icon, icoX, icoY, icoS)}
@@ -355,10 +359,11 @@ function buildGrafit4x2(s: WidgetSnapshot, VH: number): string {
   };
   const textX = tempX + Math.max(56, textW(tempNow, tempFont) + 10);
 
+  const updatedInfo = formatWidgetUpdatedLabel(s.fetchedAt, s.updatedLabel);
   const cityFont = 14.2 * clamp(hs, 0.9, 1.02);
-  const timeFont = 10 * clamp(hs, 0.9, 1);
+  const timeFont = (updatedInfo.isStale ? 9.2 : 10) * clamp(hs, 0.9, 1);
   const cityTimeMax = 282 - textX;
-  const timeW = textW(String(s.updatedLabel ?? ''), timeFont) + 6;
+  const timeW = textW(updatedInfo.text, timeFont) + 6;
   const city = fitText(s.cityName, Math.max(30, cityTimeMax - timeW), cityFont, 0.56);
 
   const condBase = 10.6 * clamp(hs, 0.9, 1.02);
@@ -395,7 +400,7 @@ function buildGrafit4x2(s: WidgetSnapshot, VH: number): string {
     <ellipse cx="${(iconX + iconSize / 2).toFixed(1)}" cy="${hy(34).toFixed(1)}" rx="${(30 * hs).toFixed(1)}" ry="${(27 * hs).toFixed(1)}" fill="${rgba(st.glow, 0.17)}"/>
     ${icons.use(heroIcon, iconX, iconY, iconSize)}
     <text x="${tempX.toFixed(1)}" y="${tempBase.toFixed(1)}" fill="#ffffff" font-family="sans-serif" font-size="${tempFont.toFixed(2)}" font-weight="800">${esc(tempNow)}</text>
-    <text x="${textX.toFixed(1)}" y="${hy(23).toFixed(1)}" fill="#ffffff" font-family="sans-serif" font-size="${cityFont.toFixed(2)}" font-weight="700">${esc(city)}<tspan dx="6" fill="rgba(255,255,255,0.62)" font-size="${timeFont.toFixed(2)}" font-weight="600">${esc(s.updatedLabel)}</tspan></text>
+    <text x="${textX.toFixed(1)}" y="${hy(23).toFixed(1)}" fill="#ffffff" font-family="sans-serif" font-size="${cityFont.toFixed(2)}" font-weight="700">${esc(city)}<tspan dx="6" fill="${updatedInfo.isStale ? '#fbbf24' : 'rgba(255,255,255,0.62)'}" font-size="${timeFont.toFixed(2)}" font-weight="${updatedInfo.isStale ? '700' : '600'}">${esc(updatedInfo.text)}</tspan></text>
     <text x="${textX.toFixed(1)}" y="${hy(39.2).toFixed(1)}" fill="rgba(255,255,255,0.86)" font-family="sans-serif" font-size="${condFont.toFixed(2)}" font-weight="600">${esc(cond)}</text>
     <text x="${textX.toFixed(1)}" y="${hy(53).toFixed(1)}" fill="rgba(255,255,255,0.66)" font-family="sans-serif" font-size="${subFont.toFixed(2)}" font-weight="600">${esc(subline)}</text>
     ${chip}

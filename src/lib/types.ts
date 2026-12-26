@@ -2,7 +2,7 @@ export interface SavedLocation {
   name: string;
   latitude: number;
   longitude: number;
-  source: 'gps' | 'manual' | 'default';
+  source: 'gps' | 'last' | 'manual' | 'default';
   updatedAt: number;
   admin1?: string;
   countryCode?: string;
@@ -73,6 +73,7 @@ export interface WeatherResult extends OpenMeteoResponse {
   meta: {
     fetchedAt: number;
     fromCache: boolean;
+    isFallback?: boolean;
     lat: number;
     lon: number;
   };

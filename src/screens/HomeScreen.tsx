@@ -36,12 +36,14 @@ import {
   loadLastActiveCity,
   loadLastGpsLocation,
   loadSavedCities,
+  loadShowSecondWeek,
   makeLocationKey,
   saveCachedWeather,
   saveCommuteHours,
   saveLastActiveCity,
   saveLastGpsLocation,
   saveSavedCities,
+  saveShowSecondWeek,
   saveWidgetSnapshot,
 } from '../lib/storage';
 import type { SavedLocation, WeatherResult } from '../lib/types';
@@ -57,6 +59,31 @@ const FOREGROUND_REFRESH_AFTER = 300_000; // 5 minutes
 const BACKGROUND_REFRESH_GAP_MS = 200; // pause between quiet city updates
 const CHART_PRIME_DELAY_MS = 1000; // rebuild the hidden chart only after a swipe settles
 const PRELOAD_IDLE_MS = 350; // pre-mount neighboring city slides while the pager is idle
+const GPS_TIMEOUT_MS = 10_000; // prevent getCurrentPositionAsync from hanging indoors
+const GPS_LAST_KNOWN_MAX_AGE_MS = 300_000; // 5 minutes
+
+class GpsTimeoutError extends Error {
+  constructor() {
+    super('GPS_TIMEOUT');
+    this.name = 'GpsTimeoutError';
+  }
+}
+
+function withGpsTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new GpsTimeoutError()), ms);
+    promise.then(
+      value => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      err => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
 
 const MemoLandscapeChartScreen = React.memo(LandscapeChartScreen);
 
@@ -81,6 +108,8 @@ export function HomeScreen() {
   const [savedCities, setSavedCities] = useState<SavedLocation[]>([]);
   const [activeIndex, setActiveIndex] = useState(0);
   const [commuteHours, setCommuteHours] = useState<CommuteHours>(DEFAULT_COMMUTE_HOURS);
+  const [showSecondWeek, setShowSecondWeek] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
   const [ready, setReady] = useState(false);
 
   const [states, setStates] = useState<Record<string, CityState>>({});
@@ -286,8 +315,10 @@ export function HomeScreen() {
   );
 
   // ---------- GPS ----------
-  const refreshGpsLocation = useCallback(async (): Promise<SavedLocation | null> => {
+  const gpsTimedOutRef = useRef(false);
+  const refreshGpsLocation = useCallback(async (forceFresh = false): Promise<SavedLocation | null> => {
     setGpsBusy(true);
+    gpsTimedOutRef.current = false;
     try {
       let latitude: number;
       let longitude: number;
@@ -300,8 +331,11 @@ export function HomeScreen() {
           }
           geo.getCurrentPosition(
             pos => resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
-            () => resolve(null),
-            { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 },
+            err => {
+              if (err?.code === 3) gpsTimedOutRef.current = true;
+              resolve(null);
+            },
+            { enableHighAccuracy: false, timeout: 8000, maximumAge: forceFresh ? 0 : GPS_LAST_KNOWN_MAX_AGE_MS },
           );
         });
         if (!coords) return null;
@@ -310,7 +344,27 @@ export function HomeScreen() {
       } else {
         const { status } = await Location.requestForegroundPermissionsAsync();
         if (status !== 'granted') return null;
-        const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+
+        let pos: Location.LocationObject | null = null;
+        if (!forceFresh) {
+          pos = await Location.getLastKnownPositionAsync({
+            maxAge: GPS_LAST_KNOWN_MAX_AGE_MS,
+            requiredAccuracy: 2000,
+          }).catch(() => null);
+        }
+        if (!pos) {
+          try {
+            pos = await withGpsTimeout(
+              Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+              GPS_TIMEOUT_MS,
+            );
+          } catch (err) {
+            if (err instanceof GpsTimeoutError) gpsTimedOutRef.current = true;
+            pos = await Location.getLastKnownPositionAsync().catch(() => null);
+            if (pos) gpsTimedOutRef.current = false;
+          }
+        }
+        if (!pos) return null;
         latitude = pos.coords.latitude;
         longitude = pos.coords.longitude;
       }
@@ -335,9 +389,11 @@ export function HomeScreen() {
   const retryGps = useCallback(
     async (message: string) => {
       showToast(message, 'info');
-      const next = await refreshGpsLocation();
+      const next = await refreshGpsLocation(true);
       if (next) {
         await fetchForCity(next, true);
+      } else if (gpsTimedOutRef.current) {
+        showToast('Przekroczono czas ustalania pozycji GPS', 'error');
       } else {
         showToast('Nie udało się ustalić pozycji GPS', 'error');
       }
@@ -351,15 +407,17 @@ export function HomeScreen() {
     if (startedRef.current) return;
     startedRef.current = true;
     (async () => {
-      const [storedGps, storedCities, storedCommute, lastActive] = await Promise.all([
+      const [storedGps, storedCities, storedCommute, lastActive, storedSecondWeek] = await Promise.all([
         loadLastGpsLocation(),
         loadSavedCities(),
         loadCommuteHours(),
         loadLastActiveCity(),
+        loadShowSecondWeek(),
       ]);
       setGpsLocation(storedGps);
       setSavedCities(storedCities);
       setCommuteHours(storedCommute);
+      setShowSecondWeek(storedSecondWeek);
       const list = [storedGps, ...storedCities];
       const idx = lastActive ? list.findIndex(c => cityKey(c) === lastActive) : -1;
       setActiveIndex(idx >= 0 ? idx : 0);
@@ -367,6 +425,18 @@ export function HomeScreen() {
       refreshGpsLocation();
     })();
   }, [refreshGpsLocation]);
+
+  // Minute clock keeps active hour and sun arc advancing while the app stays open.
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    const sub = AppState.addEventListener('change', state => {
+      if (state === 'active') setNow(Date.now());
+    });
+    return () => {
+      clearInterval(timer);
+      sub.remove();
+    };
+  }, []);
 
   // Show cached weather for every city straight away, then refresh stale cities
   // quietly in the background (active city first) so swiping sideways stays smooth.
@@ -436,7 +506,7 @@ export function HomeScreen() {
     weatherMapRef.current = weatherMap;
     activeWeatherRef.current = activeWeather;
   }, [weatherMap, activeWeather]);
-  const currentIdx = activeWeather ? getCurrentHourIndex(activeWeather.hourly.time, activeWeather.timezone) : -1;
+  const currentIdx = activeWeather ? getCurrentHourIndex(activeWeather.hourly.time, activeWeather.timezone, new Date(now)) : -1;
   const weatherCode = activeWeather && currentIdx >= 0 ? activeWeather.hourly.weathercode[currentIdx] : 2;
   const isDay = activeWeather && currentIdx >= 0 ? activeWeather.hourly.is_day[currentIdx] === 1 : true;
 
@@ -541,7 +611,7 @@ export function HomeScreen() {
     (key: string, hourIso?: string | null) => {
       const weather = weatherMapRef.current[key];
       if (!weather) {
-        showToast('Pogoda jeszcze si� wczytuje, spr�buj za chwil�', 'info');
+        showToast('Pogoda jeszcze się wczytuje, spróbuj za chwilę', 'info');
         return;
       }
       const location = locationMapRef.current[key] ?? activeLocationRef.current;
@@ -747,6 +817,10 @@ export function HomeScreen() {
     setCommuteHours(next);
     void saveCommuteHours(next);
   }, []);
+  const handleShowSecondWeekChange = useCallback((show: boolean) => {
+    setShowSecondWeek(show);
+    void saveShowSecondWeek(show);
+  }, []);
   const handleOpenLandscapeActive = useCallback(() => {
     openLandscapeChart(activeKeyRef.current, null);
   }, [openLandscapeChart]);
@@ -754,7 +828,7 @@ export function HomeScreen() {
   // ---------- Render ----------
   return (
     <>
-      <WeatherBackground weatherCode={weatherCode} isDay={isDay}>
+      <WeatherBackground weatherCode={weatherCode} isDay={isDay} paused={radarOpen || chartVisible}>
       <SafeAreaView style={styles.safe}>
         {appUpdate.phase === 'available' && appUpdate.update ? (
           <Pressable
@@ -801,10 +875,13 @@ export function HomeScreen() {
                         weather={weatherMap[key]}
                         loading={statusMap[key]?.loading ?? !weatherMap[key]}
                         failed={statusMap[key]?.failed ?? false}
+                        now={now}
                         refreshing={pullRefreshing}
                         onRefresh={handlePullRefresh}
                         onOpenCities={handleOpenCities}
                         onOpenLandscape={openLandscapeChart}
+                        showSecondWeek={showSecondWeek}
+                        onShowSecondWeekChange={handleShowSecondWeekChange}
                         commuteHours={commuteHours}
                         onChangeCommuteHours={handleChangeCommuteHours}
                       />
@@ -817,6 +894,8 @@ export function HomeScreen() {
         </View>
 
         <BottomToolbar
+          cities={allCities}
+          weatherMap={weatherMap}
           cityCount={allCities.length}
           activeCityIndex={safeIndex}
           onSelectCityIndex={selectCityIndex}

@@ -19,7 +19,7 @@ import { Weather3DIcon } from '../icons/Weather3DIcon';
 import { searchCity } from '../lib/api';
 import { cityKey } from '../lib/storage';
 import type { GeocodingResult, SavedLocation, WeatherResult } from '../lib/types';
-import { formatForecastDateTime, getCurrentHourIndex, getDailyIndexForDate, getDateKeyFromHour } from '../lib/utils';
+import { formatForecastDateTime, getCurrentHourIndex, getDailyIndexForDate, getDateKeyFromHour, getLastWeatherHourIndex, getLocationSourceLabel } from '../lib/utils';
 import { getWeatherInfo } from '../lib/weather-codes';
 import { Icon } from './Icon';
 import { Toast, type ToastData } from './Toast';
@@ -89,10 +89,18 @@ function CityCard({
   onRetryGps: () => void;
   gpsBusy: boolean;
 }) {
-  const isGps = city.source === 'gps' || city.source === 'default';
+  const isGps = city.source === 'gps' || city.source === 'last' || city.source === 'default';
   const loading = status?.loading ?? !weather;
   const currentIdx = weather ? getCurrentHourIndex(weather.hourly.time, weather.timezone) : -1;
-  const sampleIdx = currentIdx >= 0 ? currentIdx : weather ? lastHourWithData(weather) : -1;
+  const sampleIdx =
+    currentIdx >= 0
+      ? currentIdx
+      : weather
+        ? (() => {
+            const lastIdx = getLastWeatherHourIndex(weather.hourly.time, weather.timezone);
+            return lastIdx >= 0 ? lastIdx : lastHourWithData(weather);
+          })()
+        : -1;
   const sampleTime = sampleIdx >= 0 ? weather?.hourly.time[sampleIdx] : undefined;
   const isDay = sampleIdx >= 0 ? weather?.hourly.is_day[sampleIdx] === 1 : true;
   const code = sampleIdx >= 0 ? weather?.hourly.weathercode[sampleIdx] : undefined;
@@ -104,9 +112,7 @@ function CityCard({
   const savedLabel = currentIdx < 0 && sampleTime ? `Ostatni zapis · ${formatForecastDateTime(sampleTime)}` : '';
 
   const subtitle = isGps
-    ? city.source === 'gps'
-      ? 'Pozycja GPS'
-      : 'Lokalizacja domyślna'
+    ? getLocationSourceLabel(city.source)
     : placeSubtitle(city.admin1, city.country, city.countryCode);
 
   const inner = (

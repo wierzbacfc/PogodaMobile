@@ -1,0 +1,27 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023", "DOM"],
+    "module": "CommonJS",
+    "moduleResolution": "node",
+    "ignoreDeprecations": "6.0",
+    "esModuleInterop": true,
+    "strict": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "rootDir": "src",
+    "outDir": ".test-dist"
+  },
+  "include": [
+    "src/lib/api.ts",
+    "src/lib/app-update-utils.ts",
+    "src/lib/cycling.ts",
+    "src/lib/radar.ts",
+    "src/lib/solar-ray.ts",
+    "src/lib/summary-forecast.ts",
+    "src/lib/types.ts",
+    "src/lib/utils.ts",
+    "src/lib/weather-codes.ts",
+    "src/lib/widget-snapshot.ts"
+  ]
+}

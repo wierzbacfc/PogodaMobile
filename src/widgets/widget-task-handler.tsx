@@ -28,27 +28,67 @@ export async function widgetTaskHandler(props: WidgetTaskHandlerProps) {
   renderWidget(renderWidgetByName(widgetInfo.widgetName, snapshot, widgetInfo.width, widgetInfo.height));
 }
 
+const WIDGET_UPDATE_TIMEOUT_MS = 5_000;
+const BETWEEN_WIDGETS_DELAY_MS = 250;
+
+let lastSyncedSignature = '';
+let syncChain: Promise<void> = Promise.resolve();
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | void> {
+  return new Promise(resolve => {
+    const timer = setTimeout(() => resolve(), ms);
+    promise.then(
+      value => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve();
+      },
+    );
+  });
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
 /**
- * Called by the app whenever GPS weather refreshes, immediately updating all pinned Android widgets.
+ * Called by the app after GPS weather refreshes. Runs sequentially and with a strict timeout
+ * so heavy 3D-icon SVG serialization never stalls the UI thread or blocks pull-to-refresh.
  */
-export async function syncAndroidWidgets(snapshot: WidgetSnapshot): Promise<void> {
-  if (Platform.OS !== 'android') return;
-  try {
-    await Promise.allSettled([
-      requestWidgetUpdate({
-        widgetName: WIDGET_1X1_NAME,
-        renderWidget: (info) => (
-          <PogodaWidget1x1 snapshot={snapshot} width={info.width} height={info.height} />
-        ),
-      }),
-      requestWidgetUpdate({
-        widgetName: WIDGET_4X2_NAME,
-        renderWidget: (info) => (
-          <PogodaWidget4x2 snapshot={snapshot} width={info.width} height={info.height} />
-        ),
-      }),
-    ]);
-  } catch {
-    // Ignore when widgets are not pinned or running in Expo Go
-  }
+export function syncAndroidWidgets(snapshot: WidgetSnapshot): Promise<void> {
+  if (Platform.OS !== 'android') return Promise.resolve();
+  const signature = `${snapshot.cityName}|${snapshot.fetchedAt}|${snapshot.currentTemp ?? ''}|${snapshot.weatherCode}`;
+  if (signature === lastSyncedSignature) return syncChain;
+  lastSyncedSignature = signature;
+
+  const task = syncChain.then(async () => {
+    try {
+      await withTimeout(
+        requestWidgetUpdate({
+          widgetName: WIDGET_1X1_NAME,
+          renderWidget: (info) => (
+            <PogodaWidget1x1 snapshot={snapshot} width={info.width} height={info.height} />
+          ),
+        }),
+        WIDGET_UPDATE_TIMEOUT_MS,
+      );
+      await sleep(BETWEEN_WIDGETS_DELAY_MS);
+      await withTimeout(
+        requestWidgetUpdate({
+          widgetName: WIDGET_4X2_NAME,
+          renderWidget: (info) => (
+            <PogodaWidget4x2 snapshot={snapshot} width={info.width} height={info.height} />
+          ),
+        }),
+        WIDGET_UPDATE_TIMEOUT_MS,
+      );
+    } catch {
+      // Ignore when widgets are not pinned or running in Expo Go
+    }
+  });
+  syncChain = task;
+  return task;
 }

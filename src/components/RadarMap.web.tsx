@@ -13,7 +13,7 @@ interface MapMessage {
  * page in an iframe and talks to it over postMessage.
  */
 export const RadarMap = forwardRef<RadarMapHandle, RadarMapProps>(function RadarMap(
-  { latitude, longitude, mode, tileUrl, cloudUrl, onTileStatus, onCloudStatus },
+  { latitude, longitude, mode, basemap, tileUrl, cloudUrl, onTileStatus, onCloudStatus },
   ref,
 ) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -25,8 +25,8 @@ export const RadarMap = forwardRef<RadarMapHandle, RadarMapProps>(function Radar
   }, []);
 
   const config = useMemo<RadarMapConfig>(
-    () => ({ latitude, longitude, mode, tileUrl, cloudUrl, parentOrigin: targetOrigin || undefined }),
-    [latitude, longitude, mode, tileUrl, cloudUrl, targetOrigin],
+    () => ({ latitude, longitude, mode, basemap, tileUrl, cloudUrl, parentOrigin: targetOrigin || undefined }),
+    [latitude, longitude, mode, basemap, tileUrl, cloudUrl, targetOrigin],
   );
   const [initialConfig] = useState(config);
   const html = useMemo(() => buildRadarMapHtml(initialConfig), [initialConfig]);
@@ -81,7 +81,7 @@ export const RadarMap = forwardRef<RadarMapHandle, RadarMapProps>(function Radar
           loadedRef.current = true;
           sendUpdate();
         }}
-        style={{ border: 'none', width: '100%', height: '100%', display: 'block', backgroundColor: '#27272a' }}
+        style={{ border: 'none', width: '100%', height: '100%', display: 'block', backgroundColor: basemap === 'light' ? '#e8edf3' : '#0b1018' }}
       />
     </View>
   );
@@ -92,6 +92,6 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 0,
     overflow: 'hidden',
-    backgroundColor: '#27272a',
+    backgroundColor: '#0b1018',
   },
 });

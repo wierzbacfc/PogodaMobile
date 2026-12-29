@@ -5,7 +5,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import * as IntentLauncher from 'expo-intent-launcher';
 import { Platform } from 'react-native';
 import appConfig from '../../app.json';
-import { fetchWithTimeout } from './api';
+import { fetchJsonWithTimeout, fetchTextWithTimeout } from './api';
 import {
   compareVersions,
   extractUpdateFromRelease,
@@ -41,22 +41,21 @@ export function getCurrentAppVersion(): string {
 
 /** Checks GitHub Releases for an APK newer than the installed version. Returns null when up to date. */
 export async function fetchAvailableUpdate(currentVersion = getCurrentAppVersion()): Promise<AvailableUpdate | null> {
-  const response = await fetchWithTimeout(RELEASES_API_URL, CHECK_TIMEOUT_MS, {
+  const response = await fetchJsonWithTimeout<GithubRelease>(RELEASES_API_URL, CHECK_TIMEOUT_MS, {
     headers: { Accept: 'application/vnd.github+json' },
   });
-  if (!response.ok) throw new Error(`GitHub API HTTP ${response.status}`);
-  const release = (await response.json()) as GithubRelease;
-  return extractUpdateFromRelease(release, currentVersion);
+  if (!response.ok || !response.data) throw new Error(`GitHub API HTTP ${response.status}`);
+  return extractUpdateFromRelease(response.data, currentVersion);
 }
 
 async function resolveExpectedSha256(update: AvailableUpdate): Promise<string | null> {
   if (update.expectedSha256) return update.expectedSha256.toLowerCase();
   if (!update.sha256Url) return null;
-  const res = await fetchWithTimeout(update.sha256Url, CHECKSUM_TIMEOUT_MS);
-  if (!res.ok) {
+  const res = await fetchTextWithTimeout(update.sha256Url, CHECKSUM_TIMEOUT_MS);
+  if (!res.ok || res.data === null) {
     throw new Error('Nie udało się pobrać sumy kontrolnej aktualizacji. Spróbuj ponownie.');
   }
-  const checksum = parseSha256Checksum(await res.text());
+  const checksum = parseSha256Checksum(res.data);
   if (!checksum) {
     throw new Error('Nieprawidłowy format sumy kontrolnej aktualizacji.');
   }

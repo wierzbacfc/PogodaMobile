@@ -13,15 +13,15 @@ interface MapMessage {
  * Native (Android/iOS) Leaflet map rendered inside a WebView with offline Leaflet shell.
  */
 export const RadarMap = forwardRef<RadarMapHandle, RadarMapProps>(function RadarMap(
-  { latitude, longitude, mode, tileUrl, cloudUrl, onTileStatus, onCloudStatus },
+  { latitude, longitude, mode, basemap, tileUrl, cloudUrl, onTileStatus, onCloudStatus },
   ref,
 ) {
   const webRef = useRef<WebView<object>>(null);
   const loadedRef = useRef(false);
 
   const config = useMemo<RadarMapConfig>(
-    () => ({ latitude, longitude, mode, tileUrl, cloudUrl }),
-    [latitude, longitude, mode, tileUrl, cloudUrl],
+    () => ({ latitude, longitude, mode, basemap, tileUrl, cloudUrl }),
+    [latitude, longitude, mode, basemap, tileUrl, cloudUrl],
   );
   const [initialConfig] = useState(config);
   const html = useMemo(() => buildRadarMapHtml(initialConfig), [initialConfig]);
@@ -86,10 +86,10 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 0,
     overflow: 'hidden',
-    backgroundColor: '#27272a',
+    backgroundColor: '#0b1018',
   },
   web: {
     flex: 1,
-    backgroundColor: '#27272a',
+    backgroundColor: '#0b1018',
   },
 });

@@ -9,6 +9,7 @@ import {
   isWeekendDay,
 } from '../lib/utils';
 import { getRepresentativeDailyWeatherCode } from '../lib/weather-codes';
+import { CardRainOverlay, type RainIntensity } from './CardRainOverlay';
 import { DayDetailChart } from './DayDetailChart';
 import { Icon } from './Icon';
 import { UniversalSvg } from './UniversalSvg';
@@ -21,6 +22,9 @@ interface DailyForecastListProps {
   dailyStartIdx: number;
   isExpanded?: boolean;
   onExpandedChange?: (expanded: boolean) => void;
+  onHorizontalLock?: (locked: boolean) => void;
+  rainIntensity?: RainIntensity;
+  rainPaused?: boolean;
 }
 
 function buildRingSvg(prob: number | null): string {
@@ -63,7 +67,7 @@ function getDotGlowColor(temp: number): string {
   return 'rgba(249,115,22,0.95)';
 }
 
-export function DailyForecastList({
+export const DailyForecastList = React.memo(function DailyForecastList({
   daily,
   hourly,
   todayDateKey,
@@ -71,6 +75,9 @@ export function DailyForecastList({
   dailyStartIdx,
   isExpanded,
   onExpandedChange,
+  onHorizontalLock,
+  rainIntensity = 'none',
+  rainPaused = false,
 }: DailyForecastListProps) {
   const [localExpanded, setLocalExpanded] = useState(false);
   const isExpanded14 = isExpanded ?? localExpanded;
@@ -100,6 +107,7 @@ export function DailyForecastList({
   }, [daily, dailyStartIdx, visibleCount]);
 
   return (
+    <View style={styles.rainShell}>
     <View style={styles.card}>
       <View style={styles.sectionHead}>
         <View style={styles.sectionTitleRow}>
@@ -252,7 +260,13 @@ export function DailyForecastList({
               </Pressable>
 
               {isOpen ? (
-                <DayDetailChart dateStr={dateStr} isToday={isToday} currentIdx={currentIdx} hourly={hourly} />
+                <DayDetailChart
+                  dateStr={dateStr}
+                  isToday={isToday}
+                  currentIdx={currentIdx}
+                  hourly={hourly}
+                  onHorizontalLock={onHorizontalLock}
+                />
               ) : null}
             </View>
           </View>
@@ -278,10 +292,15 @@ export function DailyForecastList({
         </Pressable>
       ) : null}
     </View>
+    <CardRainOverlay intensity={rainIntensity} paused={rainPaused} seed={3} borderRadius={24} density="full" />
+    </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
+  rainShell: {
+    position: 'relative',
+  },
   card: {
     borderRadius: 24,
     borderWidth: 1,

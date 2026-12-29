@@ -50,126 +50,126 @@ function getEffectType(code: number, isDay: boolean): EffectType {
 
 const STOPS: Record<string, { cx: string; cy: string; r: string; stops: [string, string][] }> = {
   sunny: {
-    cx: '85%',
-    cy: '12%',
-    r: '100%',
+    cx: '86%',
+    cy: '11%',
+    r: '105%',
     stops: [
-      ['0%', '#ffe082'],
-      ['18%', '#ffb300'],
-      ['50%', '#1e88e5'],
-      ['78%', '#1565c0'],
-      ['100%', '#0d47a1'],
+      ['0%', '#fff3c4'],
+      ['14%', '#ffca28'],
+      ['36%', '#2998f2'],
+      ['72%', '#1565c0'],
+      ['100%', '#0a3a82'],
     ],
   },
   'clear-night': {
-    cx: '80%',
-    cy: '15%',
-    r: '100%',
+    cx: '82%',
+    cy: '14%',
+    r: '105%',
     stops: [
       ['0%', '#283593'],
-      ['30%', '#1a237e'],
-      ['65%', '#0d133a'],
-      ['100%', '#050819'],
+      ['28%', '#161f61'],
+      ['65%', '#0a1030'],
+      ['100%', '#040714'],
     ],
   },
   partly: {
-    cx: '80%',
-    cy: '12%',
-    r: '100%',
+    cx: '82%',
+    cy: '11%',
+    r: '105%',
     stops: [
-      ['0%', '#ffd54f'],
+      ['0%', '#ffe082'],
       ['16%', '#ffa726'],
-      ['45%', '#29b6f6'],
-      ['75%', '#0288d1'],
-      ['100%', '#01579b'],
+      ['42%', '#29b6f6'],
+      ['74%', '#0277bd'],
+      ['100%', '#014a82'],
     ],
   },
   'partly-night': {
-    cx: '75%',
-    cy: '18%',
-    r: '100%',
+    cx: '78%',
+    cy: '16%',
+    r: '105%',
     stops: [
       ['0%', '#3949ab'],
-      ['35%', '#1e2560'],
-      ['70%', '#0f1433'],
-      ['100%', '#070919'],
+      ['34%', '#1b2258'],
+      ['70%', '#0d122d'],
+      ['100%', '#050816'],
     ],
   },
   cloudy: {
-    cx: '50%',
-    cy: '15%',
-    r: '100%',
+    cx: '55%',
+    cy: '12%',
+    r: '105%',
     stops: [
-      ['0%', '#5d7b89'],
-      ['34%', '#455a64'],
-      ['68%', '#33444d'],
-      ['100%', '#1f2b31'],
+      ['0%', '#6c8796'],
+      ['32%', '#4b616e'],
+      ['68%', '#31424c'],
+      ['100%', '#1b262d'],
     ],
   },
   'cloudy-night': {
-    cx: '50%',
-    cy: '20%',
-    r: '100%',
+    cx: '55%',
+    cy: '18%',
+    r: '105%',
     stops: [
-      ['0%', '#2b3944'],
-      ['42%', '#1b242c'],
-      ['100%', '#0e141a'],
+      ['0%', '#2d3c49'],
+      ['40%', '#1a242e'],
+      ['100%', '#0c1218'],
     ],
   },
   drizzle: {
     cx: '65%',
-    cy: '15%',
-    r: '100%',
+    cy: '14%',
+    r: '105%',
     stops: [
-      ['0%', '#3896b3'],
-      ['35%', '#246b82'],
-      ['70%', '#184b5e'],
-      ['100%', '#0d2d3a'],
+      ['0%', '#3d8da6'],
+      ['34%', '#245e75'],
+      ['70%', '#153f52'],
+      ['100%', '#0a2330'],
     ],
   },
   rain: {
-    cx: '70%',
-    cy: '18%',
-    r: '100%',
+    cx: '68%',
+    cy: '14%',
+    r: '105%',
     stops: [
-      ['0%', '#1f679c'],
-      ['35%', '#154470'],
-      ['70%', '#0d2a48'],
-      ['100%', '#071628'],
+      ['0%', '#235e8c'],
+      ['32%', '#153d63'],
+      ['68%', '#0c2440'],
+      ['100%', '#061222'],
     ],
   },
   storm: {
     cx: '50%',
-    cy: '12%',
-    r: '100%',
+    cy: '10%',
+    r: '105%',
     stops: [
-      ['0%', '#6638bd'],
-      ['30%', '#3c1e74'],
-      ['65%', '#211145'],
-      ['100%', '#0e0720'],
+      ['0%', '#56348f'],
+      ['28%', '#2f1a59'],
+      ['62%', '#180f36'],
+      ['100%', '#090617'],
     ],
   },
   snow: {
     cx: '60%',
-    cy: '12%',
-    r: '100%',
+    cy: '10%',
+    r: '105%',
     stops: [
-      ['0%', '#6ec1f8'],
-      ['26%', '#42a5f5'],
-      ['60%', '#1e88e5'],
-      ['85%', '#1565c0'],
-      ['100%', '#0c3d8a'],
+      ['0%', '#81ccf7'],
+      ['26%', '#4aa3e8'],
+      ['58%', '#2277c7'],
+      ['84%', '#14539c'],
+      ['100%', '#0b326b'],
     ],
   },
   fog: {
     cx: '50%',
-    cy: '20%',
-    r: '100%',
+    cy: '18%',
+    r: '105%',
     stops: [
-      ['0%', '#829aa6'],
-      ['35%', '#607d8b'],
-      ['70%', '#425660'],
-      ['100%', '#233037'],
+      ['0%', '#8ba2ae'],
+      ['36%', '#647f8d'],
+      ['70%', '#425762'],
+      ['100%', '#223038'],
     ],
   },
 };
@@ -180,51 +180,51 @@ function buildBackgroundSvg(kind: string): string {
   const glow = (id: string, cx: string, cy: string, r: string, inner: string, mid: string) =>
     `<radialGradient id="${id}" cx="${cx}" cy="${cy}" r="${r}">
       <stop offset="0%" stop-color="${inner}" />
-      <stop offset="48%" stop-color="${mid}" />
+      <stop offset="46%" stop-color="${mid}" />
       <stop offset="100%" stop-color="${mid}" stop-opacity="0" />
     </radialGradient>`;
 
   let extras = '';
   if (kind === 'sunny') {
     extras =
-      `<defs>${glow('g1', '90%', '7%', '46%', 'rgba(253,224,71,0.52)', 'rgba(245,158,11,0.16)')}${glow('g2', '20%', '55%', '52%', 'rgba(96,165,250,0.22)', 'rgba(56,189,248,0.05)')}</defs>` +
+      `<defs>${glow('g1', '88%', '7%', '50%', 'rgba(254,240,138,0.58)', 'rgba(245,158,11,0.18)')}${glow('g2', '18%', '58%', '54%', 'rgba(96,165,250,0.22)', 'rgba(56,189,248,0.05)')}</defs>` +
       `<rect width="100%" height="100%" fill="url(#g1)" />` +
       `<rect width="100%" height="100%" fill="url(#g2)" />`;
   } else if (kind === 'partly') {
     extras =
-      `<defs>${glow('g1', '86%', '8%', '42%', 'rgba(251,191,36,0.46)', 'rgba(245,158,11,0.13)')}${glow('g2', '18%', '46%', '50%', 'rgba(56,189,248,0.20)', 'rgba(14,165,233,0.04)')}</defs>` +
+      `<defs>${glow('g1', '84%', '8%', '44%', 'rgba(251,191,36,0.48)', 'rgba(245,158,11,0.14)')}${glow('g2', '18%', '48%', '50%', 'rgba(56,189,248,0.20)', 'rgba(14,165,233,0.04)')}</defs>` +
       `<rect width="100%" height="100%" fill="url(#g1)" />` +
       `<rect width="100%" height="100%" fill="url(#g2)" />`;
   } else if (kind === 'partly-night' || kind === 'clear-night') {
     extras =
-      `<defs>${glow('g1', '84%', '18%', '48%', 'rgba(99,102,241,0.28)', 'rgba(99,102,241,0.07)')}${glow('g2', '10%', '56%', '52%', 'rgba(37,99,235,0.24)', 'rgba(37,99,235,0.06)')}</defs>` +
+      `<defs>${glow('g1', '82%', '14%', '46%', 'rgba(129,140,248,0.32)', 'rgba(99,102,241,0.08)')}${glow('g2', '12%', '56%', '54%', 'rgba(37,99,235,0.24)', 'rgba(30,64,175,0.05)')}</defs>` +
       `<rect width="100%" height="100%" fill="url(#g1)" />` +
       `<rect width="100%" height="100%" fill="url(#g2)" />`;
   } else if (kind === 'drizzle') {
     extras =
-      `<defs>${glow('g1', '50%', '30%', '58%', 'rgba(34,211,238,0.20)', 'rgba(34,211,238,0.05)')}</defs>` +
+      `<defs>${glow('g1', '50%', '26%', '60%', 'rgba(56,189,248,0.22)', 'rgba(14,116,144,0.06)')}</defs>` +
       `<rect width="100%" height="100%" fill="url(#g1)" />`;
   } else if (kind === 'rain' || kind === 'storm') {
     extras =
-      `<defs>${glow('g1', '50%', '34%', '60%', 'rgba(59,130,246,0.26)', 'rgba(59,130,246,0.06)')}</defs>` +
+      `<defs>${glow('g1', '50%', '30%', '62%', 'rgba(59,130,246,0.24)', 'rgba(30,58,138,0.07)')}</defs>` +
       `<rect width="100%" height="100%" fill="url(#g1)" />`;
     if (kind === 'storm') {
       extras +=
-        `<defs>${glow('g2', '50%', '16%', '54%', 'rgba(168,85,247,0.36)', 'rgba(147,51,234,0.08)')}</defs>` +
+        `<defs>${glow('g2', '50%', '14%', '56%', 'rgba(168,85,247,0.34)', 'rgba(126,34,206,0.08)')}</defs>` +
         `<rect width="100%" height="100%" fill="url(#g2)" />`;
     }
   } else if (kind === 'snow') {
     extras =
-      `<defs>${glow('g1', '85%', '22%', '46%', 'rgba(186,230,253,0.32)', 'rgba(125,211,252,0.08)')}${glow('g2', '10%', '58%', '48%', 'rgba(96,165,250,0.24)', 'rgba(96,165,250,0.05)')}</defs>` +
+      `<defs>${glow('g1', '84%', '20%', '48%', 'rgba(224,242,254,0.36)', 'rgba(125,211,252,0.09)')}${glow('g2', '12%', '60%', '50%', 'rgba(96,165,250,0.22)', 'rgba(59,130,246,0.05)')}</defs>` +
       `<rect width="100%" height="100%" fill="url(#g1)" />` +
       `<rect width="100%" height="100%" fill="url(#g2)" />`;
   } else if (kind === 'cloudy') {
     extras =
-      `<defs>${glow('g1', '75%', '12%', '48%', 'rgba(226,232,240,0.20)', 'rgba(148,163,184,0.05)')}</defs>` +
+      `<defs>${glow('g1', '74%', '11%', '50%', 'rgba(226,232,240,0.24)', 'rgba(148,163,184,0.06)')}</defs>` +
       `<rect width="100%" height="100%" fill="url(#g1)" />`;
   } else if (kind === 'cloudy-night') {
     extras =
-      `<defs>${glow('g1', '78%', '16%', '46%', 'rgba(129,140,248,0.18)', 'rgba(71,85,105,0.05)')}</defs>` +
+      `<defs>${glow('g1', '78%', '14%', '48%', 'rgba(148,163,184,0.20)', 'rgba(71,85,105,0.05)')}</defs>` +
       `<rect width="100%" height="100%" fill="url(#g1)" />`;
   }
 
@@ -235,7 +235,7 @@ function buildBackgroundSvg(kind: string): string {
   </svg>`;
 }
 
-/* ───────────── Animation Hook Primitives (few shared drivers = low battery cost) ───────────── */
+/* ───────────── Animation Primitives (native-driver only, zero idle loops) ───────────── */
 
 function useLinearCycle(durationMs: number) {
   const [val] = useState(() => new Animated.Value(0));
@@ -255,9 +255,13 @@ function useLinearCycle(durationMs: number) {
   return val;
 }
 
-function usePingPong(durationMs: number, delayMs = 0) {
+function usePingPong(durationMs: number, delayMs = 0, enabled = true) {
   const [val] = useState(() => new Animated.Value(0));
   useEffect(() => {
+    if (!enabled) {
+      val.stopAnimation();
+      return;
+    }
     val.setValue(0);
     const anim = Animated.loop(
       Animated.sequence([
@@ -278,11 +282,11 @@ function usePingPong(durationMs: number, delayMs = 0) {
     );
     anim.start();
     return () => anim.stop();
-  }, [val, durationMs, delayMs]);
+  }, [val, durationMs, delayMs, enabled]);
   return val;
 }
 
-/* ───────────── Seamless Parallax Particle Sheet (1 Animated.View per depth plane) ───────────── */
+/* ───────────── Seamless Vertical & Horizontal Parallax Sheets ───────────── */
 
 interface ParallaxSheetProps {
   tileSvg: string;
@@ -308,7 +312,7 @@ function ParallaxSheet({
   swayDurationMs = 4800,
 }: ParallaxSheetProps) {
   const progress = useLinearCycle(durationMs);
-  const sway = usePingPong(swayDurationMs, 0);
+  const sway = usePingPong(swayDurationMs, 0, swayPx > 0);
 
   const translateY = progress.interpolate({
     inputRange: [0, 1],
@@ -326,6 +330,7 @@ function ParallaxSheet({
   return (
     <Animated.View
       pointerEvents="none"
+      renderToHardwareTextureAndroid
       style={{
         position: 'absolute',
         top: -40,
@@ -345,7 +350,56 @@ function ParallaxSheet({
   );
 }
 
-/* ───────────── Procedural SVG Generators for Rich Particle & Atmospheric Sheets ───────────── */
+/** Seamless horizontal wind-drift sheet (continuous motion instead of back-and-forth bounce). */
+function HorizontalParallaxSheet({
+  tileSvg,
+  topPct,
+  tileW,
+  height,
+  durationMs,
+  reverse = false,
+  opacity = 1,
+}: {
+  tileSvg: string;
+  topPct: number;
+  tileW: number;
+  height: number;
+  durationMs: number;
+  reverse?: boolean;
+  opacity?: number;
+}) {
+  const progress = useLinearCycle(durationMs);
+  const translateX = progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: reverse ? [-tileW, 0] : [0, -tileW],
+  });
+
+  return (
+    <Animated.View
+      pointerEvents="none"
+      renderToHardwareTextureAndroid
+      style={{
+        position: 'absolute',
+        top: `${topPct}%`,
+        left: 0,
+        width: tileW * 2,
+        height,
+        flexDirection: 'row',
+        opacity,
+        transform: [{ translateX }],
+      }}
+    >
+      <View style={{ width: tileW, height }}>
+        <UniversalSvg xml={tileSvg} width={tileW} height={height} resizeMode="stretch" />
+      </View>
+      <View style={{ width: tileW, height }}>
+        <UniversalSvg xml={tileSvg} width={tileW} height={height} resizeMode="stretch" />
+      </View>
+    </Animated.View>
+  );
+}
+
+/* ───────────── Procedural Realistic Atmospheric SVG Generators ───────────── */
 
 function buildRainSheetSvg(
   width: number,
@@ -357,25 +411,31 @@ function buildRainSheetSvg(
   strokeW: number,
   colorTop: string,
   colorBot: string,
+  withDropletTips: boolean,
 ): string {
   const gid = `rg${seed}`;
-  let lines = '';
+  let shapes = '';
   for (let i = 0; i < count; i++) {
-    const x = ((i * 67 + seed * 31 + (i % 5) * 19) % Math.max(100, width - 20)) + 10;
-    const y = ((i * 113 + seed * 47 + (i % 7) * 29) % Math.max(120, height - maxLen)) + 4;
-    const len = minLen + ((i * 17 + seed * 7) % Math.max(4, maxLen - minLen));
-    const op = (0.48 + ((i * 13) % 5) * 0.12).toFixed(2);
-    lines += `<line x1="${x.toFixed(1)}" y1="${y.toFixed(1)}" x2="${x.toFixed(1)}" y2="${(y + len).toFixed(1)}" stroke="url(#${gid})" stroke-width="${strokeW}" stroke-linecap="round" opacity="${op}" />`;
+    const x = ((i * 71 + seed * 37 + (i % 5) * 19) % Math.max(100, width - 20)) + 10;
+    const y = ((i * 117 + seed * 53 + (i % 7) * 29) % Math.max(120, height - maxLen - 6)) + 4;
+    const len = minLen + ((i * 19 + seed * 11) % Math.max(4, maxLen - minLen));
+    const op = (0.42 + ((i * 13 + seed) % 5) * 0.13).toFixed(2);
+    const w = (strokeW * (0.85 + (i % 3) * 0.15)).toFixed(2);
+    shapes += `<line x1="${x.toFixed(1)}" y1="${y.toFixed(1)}" x2="${x.toFixed(1)}" y2="${(y + len).toFixed(1)}" stroke="url(#${gid})" stroke-width="${w}" stroke-linecap="round" opacity="${op}" />`;
+    if (withDropletTips && i % 2 === 0) {
+      shapes += `<ellipse cx="${x.toFixed(1)}" cy="${(y + len).toFixed(1)}" rx="${(strokeW * 0.72).toFixed(2)}" ry="${(strokeW * 1.15).toFixed(2)}" fill="${colorBot}" opacity="${Math.min(1, Number(op) + 0.15).toFixed(2)}" />`;
+    }
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
     <defs>
       <linearGradient id="${gid}" x1="0%" y1="0%" x2="0%" y2="100%">
-        <stop offset="0%" stop-color="${colorTop}" stop-opacity="0.05" />
-        <stop offset="55%" stop-color="${colorBot}" stop-opacity="0.85" />
-        <stop offset="100%" stop-color="${colorBot}" stop-opacity="1" />
+        <stop offset="0%" stop-color="${colorTop}" stop-opacity="0" />
+        <stop offset="48%" stop-color="${colorTop}" stop-opacity="0.55" />
+        <stop offset="88%" stop-color="${colorBot}" stop-opacity="0.95" />
+        <stop offset="100%" stop-color="#ffffff" stop-opacity="1" />
       </linearGradient>
     </defs>
-    ${lines}
+    ${shapes}
   </svg>`;
 }
 
@@ -386,7 +446,7 @@ function buildSnowSheetSvg(
   seed: number,
   minR: number,
   maxR: number,
-  bokeh: boolean,
+  mode: 'powder' | 'crystal' | 'bokeh',
 ): string {
   const gid = `sg${seed}`;
   let shapes = '';
@@ -394,22 +454,26 @@ function buildSnowSheetSvg(
     const cx = ((i * 73 + seed * 41 + (i % 6) * 23) % Math.max(100, width - 24)) + 12;
     const cy = ((i * 97 + seed * 53 + (i % 5) * 31) % Math.max(120, height - 24)) + 12;
     const r = minR + (((i * 11 + seed * 3) % 10) / 10) * (maxR - minR);
-    const op = (bokeh ? 0.32 + (i % 4) * 0.1 : 0.7 + (i % 3) * 0.1).toFixed(2);
-    if (bokeh) {
-      shapes += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${(r * 1.5).toFixed(1)}" fill="url(#${gid})" opacity="${op}" />`;
+    if (mode === 'bokeh') {
+      const op = (0.28 + (i % 4) * 0.1).toFixed(2);
+      shapes += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${(r * 1.65).toFixed(1)}" fill="url(#${gid})" opacity="${op}" />`;
+    } else if (mode === 'crystal') {
+      const op = (0.68 + (i % 3) * 0.1).toFixed(2);
+      shapes += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${(r * 0.85).toFixed(1)}" fill="#ffffff" opacity="${op}" />`;
+      const arm = r * 1.75;
+      const dx = arm * 0.866;
+      const dy = arm * 0.5;
+      shapes += `<path d="M ${cx.toFixed(1)} ${(cy - arm).toFixed(1)} L ${cx.toFixed(1)} ${(cy + arm).toFixed(1)} M ${(cx - dx).toFixed(1)} ${(cy - dy).toFixed(1)} L ${(cx + dx).toFixed(1)} ${(cy + dy).toFixed(1)} M ${(cx - dx).toFixed(1)} ${(cy + dy).toFixed(1)} L ${(cx + dx).toFixed(1)} ${(cy - dy).toFixed(1)}" stroke="#e0f2fe" stroke-width="0.8" stroke-linecap="round" opacity="${op}" />`;
     } else {
-      shapes += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="#ffffff" opacity="${op}" />`;
-      if (i % 4 === 0 && r >= 2.2) {
-        const arm = (r * 1.65).toFixed(1);
-        shapes += `<path d="M ${cx.toFixed(1)} ${(cy - Number(arm)).toFixed(1)} L ${cx.toFixed(1)} ${(cy + Number(arm)).toFixed(1)} M ${(cx - Number(arm)).toFixed(1)} ${cy.toFixed(1)} L ${(cx + Number(arm)).toFixed(1)} ${cy.toFixed(1)}" stroke="#e0f2fe" stroke-width="0.7" opacity="0.65" />`;
-      }
+      const op = (0.55 + (i % 4) * 0.11).toFixed(2);
+      shapes += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="#f0f9ff" opacity="${op}" />`;
     }
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
     <defs>
       <radialGradient id="${gid}" cx="50%" cy="50%" r="50%">
-        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.9" />
-        <stop offset="55%" stop-color="#e0f2fe" stop-opacity="0.38" />
+        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.92" />
+        <stop offset="50%" stop-color="#e0f2fe" stop-opacity="0.42" />
         <stop offset="100%" stop-color="#bae6fd" stop-opacity="0" />
       </radialGradient>
     </defs>
@@ -417,22 +481,104 @@ function buildSnowSheetSvg(
   </svg>`;
 }
 
+/** Realistic multi-lobe volumetric cumulus cloud tile that wraps seamlessly horizontally. */
+function buildVolumetricCloudTileSvg(
+  litColor: string,
+  midColor: string,
+  shadowColor: string,
+  peakOp: number,
+  seed: number,
+): string {
+  const uid = `vc${seed}`;
+  // Wrap-safe puffs placed so edges at x=0 and x=640 match seamlessly
+  const puffs: [number, number, number, number, 'lit' | 'mid' | 'sh'][] =
+    seed % 2 === 0
+      ? [
+          [75, 118, 92, 46, 'sh'],
+          [145, 92, 98, 54, 'mid'],
+          [190, 74, 72, 46, 'lit'],
+          [258, 108, 106, 48, 'sh'],
+          [340, 126, 86, 42, 'mid'],
+          [442, 96, 114, 56, 'mid'],
+          [488, 76, 80, 46, 'lit'],
+          [556, 114, 96, 46, 'sh'],
+          [640, 118, 92, 46, 'sh'],
+          [0, 118, 92, 46, 'sh'],
+        ]
+      : [
+          [110, 110, 108, 50, 'mid'],
+          [156, 86, 76, 44, 'lit'],
+          [225, 124, 96, 44, 'sh'],
+          [356, 98, 118, 54, 'mid'],
+          [402, 76, 82, 46, 'lit'],
+          [476, 118, 102, 48, 'sh'],
+          [590, 106, 96, 46, 'mid'],
+          [640, 106, 78, 42, 'sh'],
+          [0, 106, 78, 42, 'sh'],
+        ];
+
+  const ellipses = puffs
+    .map(
+      ([cx, cy, rx, ry, g]) =>
+        `<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" fill="url(#${uid}_${g})" />`,
+    )
+    .join('');
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 200" preserveAspectRatio="none">
+    <defs>
+      <radialGradient id="${uid}_lit" cx="50%" cy="34%" r="55%">
+        <stop offset="0%" stop-color="${litColor}" stop-opacity="${(peakOp * 1.15).toFixed(2)}" />
+        <stop offset="52%" stop-color="${litColor}" stop-opacity="${(peakOp * 0.48).toFixed(2)}" />
+        <stop offset="100%" stop-color="${litColor}" stop-opacity="0" />
+      </radialGradient>
+      <radialGradient id="${uid}_mid" cx="50%" cy="46%" r="54%">
+        <stop offset="0%" stop-color="${midColor}" stop-opacity="${peakOp.toFixed(2)}" />
+        <stop offset="56%" stop-color="${midColor}" stop-opacity="${(peakOp * 0.36).toFixed(2)}" />
+        <stop offset="100%" stop-color="${midColor}" stop-opacity="0" />
+      </radialGradient>
+      <radialGradient id="${uid}_sh" cx="50%" cy="62%" r="54%">
+        <stop offset="0%" stop-color="${shadowColor}" stop-opacity="${(peakOp * 0.92).toFixed(2)}" />
+        <stop offset="58%" stop-color="${shadowColor}" stop-opacity="${(peakOp * 0.30).toFixed(2)}" />
+        <stop offset="100%" stop-color="${shadowColor}" stop-opacity="0" />
+      </radialGradient>
+    </defs>
+    ${ellipses}
+  </svg>`;
+}
+
+function buildFogBankTileSvg(opacity: number, seed: number): string {
+  const uid = `fg${seed}`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 180" preserveAspectRatio="none">
+    <defs>
+      <radialGradient id="${uid}a" cx="50%" cy="55%" r="52%">
+        <stop offset="0%" stop-color="#f1f5f9" stop-opacity="${opacity.toFixed(2)}" />
+        <stop offset="54%" stop-color="#cbd5e1" stop-opacity="${(opacity * 0.42).toFixed(2)}" />
+        <stop offset="100%" stop-color="#cbd5e1" stop-opacity="0" />
+      </radialGradient>
+    </defs>
+    <ellipse cx="0" cy="96" rx="150" ry="62" fill="url(#${uid}a)" />
+    <ellipse cx="180" cy="84" rx="195" ry="70" fill="url(#${uid}a)" />
+    <ellipse cx="420" cy="102" rx="210" ry="68" fill="url(#${uid}a)" />
+    <ellipse cx="640" cy="96" rx="150" ry="62" fill="url(#${uid}a)" />
+  </svg>`;
+}
+
 function buildSunMotesSheetSvg(width: number, height: number, count: number, seed: number): string {
   const gid = `mg${seed}`;
   let dots = '';
   for (let i = 0; i < count; i++) {
-    const cx = width * 0.25 + ((i * 59 + seed * 37) % Math.max(80, Math.round(width * 0.7)));
+    const cx = width * 0.2 + ((i * 59 + seed * 37) % Math.max(80, Math.round(width * 0.76)));
     const cy = ((i * 89 + seed * 43) % Math.max(120, height - 30)) + 15;
-    const r = 2 + (i % 4) * 1.3;
-    const op = (0.35 + (i % 4) * 0.14).toFixed(2);
-    dots += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${(r * 2.4).toFixed(1)}" fill="url(#${gid})" opacity="${op}" />`;
-    dots += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${(r * 0.55).toFixed(1)}" fill="#fffbeb" opacity="${Math.min(1, Number(op) + 0.25).toFixed(2)}" />`;
+    const r = 1.6 + (i % 4) * 1.15;
+    const op = (0.3 + (i % 4) * 0.14).toFixed(2);
+    dots += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${(r * 2.5).toFixed(1)}" fill="url(#${gid})" opacity="${op}" />`;
+    dots += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${(r * 0.5).toFixed(1)}" fill="#fffbeb" opacity="${Math.min(1, Number(op) + 0.28).toFixed(2)}" />`;
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
     <defs>
       <radialGradient id="${gid}" cx="50%" cy="50%" r="50%">
         <stop offset="0%" stop-color="#fef08a" stop-opacity="0.95" />
-        <stop offset="45%" stop-color="#fbbf24" stop-opacity="0.35" />
+        <stop offset="45%" stop-color="#fbbf24" stop-opacity="0.34" />
         <stop offset="100%" stop-color="#f59e0b" stop-opacity="0" />
       </radialGradient>
     </defs>
@@ -442,186 +588,200 @@ function buildSunMotesSheetSvg(width: number, height: number, count: number, see
 
 function buildStarfieldSvg(width: number, height: number, count: number, seed: number, withSparkles: boolean): string {
   let stars = '';
-  const skyH = Math.round(height * 0.68);
+  const skyH = Math.round(height * 0.7);
   for (let i = 0; i < count; i++) {
     const cx = ((i * 61 + seed * 37 + (i % 5) * 17) % Math.max(100, width - 16)) + 8;
     const cy = ((i * 47 + seed * 29 + (i % 7) * 13) % Math.max(100, skyH)) + 10;
     const isHero = withSparkles && i % 5 === 0;
-    const r = isHero ? 1.9 : i % 2 === 0 ? 1.25 : 0.85;
-    const color = i % 7 === 0 ? '#bae6fd' : i % 9 === 0 ? '#fde68a' : '#ffffff';
-    const op = (isHero ? 0.96 : 0.65 + (i % 3) * 0.1).toFixed(2);
+    const r = isHero ? 1.85 : i % 2 === 0 ? 1.2 : 0.75;
+    const color = i % 7 === 0 ? '#bae6fd' : i % 9 === 0 ? '#fde68a' : i % 11 === 0 ? '#ddd6fe' : '#ffffff';
+    const op = (isHero ? 0.96 : 0.58 + (i % 4) * 0.1).toFixed(2);
     if (isHero) {
-      const arm = 6.5;
-      stars += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4.5" fill="rgba(191,219,254,0.22)" />`;
-      stars += `<path d="M ${cx.toFixed(1)} ${(cy - arm).toFixed(1)} L ${cx.toFixed(1)} ${(cy + arm).toFixed(1)} M ${(cx - arm).toFixed(1)} ${cy.toFixed(1)} L ${(cx + arm).toFixed(1)} ${cy.toFixed(1)}" stroke="${color}" stroke-width="0.85" stroke-linecap="round" opacity="0.78" />`;
+      const arm = 7.2;
+      stars += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4.8" fill="rgba(191,219,254,0.22)" />`;
+      stars += `<path d="M ${cx.toFixed(1)} ${(cy - arm).toFixed(1)} L ${cx.toFixed(1)} ${(cy + arm).toFixed(1)} M ${(cx - arm).toFixed(1)} ${cy.toFixed(1)} L ${(cx + arm).toFixed(1)} ${cy.toFixed(1)}" stroke="${color}" stroke-width="0.8" stroke-linecap="round" opacity="0.8" />`;
     }
     stars += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r}" fill="${color}" opacity="${op}" />`;
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${skyH + 20}" viewBox="0 0 ${width} ${skyH + 20}">${stars}</svg>`;
 }
 
-const SUN_CORONA_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 320">
+const SUN_CORONA_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 360">
   <defs>
     <radialGradient id="sc1" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#fffbeb" stop-opacity="0.72" />
-      <stop offset="28%" stop-color="#fde047" stop-opacity="0.44" />
-      <stop offset="58%" stop-color="#f59e0b" stop-opacity="0.16" />
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.88" />
+      <stop offset="16%" stop-color="#fef9c3" stop-opacity="0.68" />
+      <stop offset="36%" stop-color="#fde047" stop-opacity="0.34" />
+      <stop offset="65%" stop-color="#f59e0b" stop-opacity="0.12" />
       <stop offset="100%" stop-color="#f59e0b" stop-opacity="0" />
     </radialGradient>
   </defs>
-  <circle cx="160" cy="160" r="160" fill="url(#sc1)" />
+  <circle cx="180" cy="180" r="180" fill="url(#sc1)" />
 </svg>`;
 
-const SUN_BEAMS_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 420">
+const SUN_BEAMS_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 460">
   <defs>
     <linearGradient id="beam" x1="100%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#fef08a" stop-opacity="0.34" />
-      <stop offset="45%" stop-color="#fbbf24" stop-opacity="0.12" />
+      <stop offset="0%" stop-color="#fef9c3" stop-opacity="0.32" />
+      <stop offset="38%" stop-color="#fde047" stop-opacity="0.14" />
+      <stop offset="76%" stop-color="#f59e0b" stop-opacity="0.04" />
       <stop offset="100%" stop-color="#f59e0b" stop-opacity="0" />
     </linearGradient>
   </defs>
-  <polygon points="390,10 130,395 215,415 410,35" fill="url(#beam)" />
-  <polygon points="395,15 20,250 75,315 410,35" fill="url(#beam)" opacity="0.78" />
-  <polygon points="400,20 275,415 355,415 415,40" fill="url(#beam)" opacity="0.65" />
+  <polygon points="435,8 125,440 218,455 452,32" fill="url(#beam)" />
+  <polygon points="440,14 14,270 72,336 452,32" fill="url(#beam)" opacity="0.82" />
+  <polygon points="444,18 296,455 376,455 456,38" fill="url(#beam)" opacity="0.66" />
+  <polygon points="438,10 68,148 106,196 450,26" fill="url(#beam)" opacity="0.54" />
 </svg>`;
 
-const AURORA_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 320" preserveAspectRatio="none">
+const LENS_FLARE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 360">
   <defs>
-    <radialGradient id="au1" cx="35%" cy="42%" r="52%">
-      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.28" />
-      <stop offset="52%" stop-color="#6366f1" stop-opacity="0.14" />
+    <radialGradient id="lf1" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#fef08a" stop-opacity="0.22" />
+      <stop offset="68%" stop-color="#fbbf24" stop-opacity="0.08" />
+      <stop offset="100%" stop-color="#fbbf24" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="lf2" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#bae6fd" stop-opacity="0.16" />
+      <stop offset="75%" stop-color="#38bdf8" stop-opacity="0.05" />
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <circle cx="240" cy="118" r="34" fill="url(#lf1)" />
+  <circle cx="176" cy="186" r="18" fill="url(#lf2)" />
+  <circle cx="116" cy="248" r="46" fill="url(#lf1)" opacity="0.7" />
+</svg>`;
+
+const MOON_HALO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 220">
+  <defs>
+    <radialGradient id="mh1" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#e0e7ff" stop-opacity="0.46" />
+      <stop offset="28%" stop-color="#a5b4fc" stop-opacity="0.22" />
+      <stop offset="62%" stop-color="#6366f1" stop-opacity="0.07" />
       <stop offset="100%" stop-color="#312e81" stop-opacity="0" />
     </radialGradient>
-    <radialGradient id="au2" cx="72%" cy="38%" r="48%">
-      <stop offset="0%" stop-color="#a855f7" stop-opacity="0.26" />
-      <stop offset="55%" stop-color="#4f46e5" stop-opacity="0.12" />
+  </defs>
+  <circle cx="110" cy="110" r="108" fill="url(#mh1)" />
+  <circle cx="110" cy="110" r="19" fill="#eef2ff" opacity="0.82" />
+  <circle cx="118" cy="105" r="17" fill="#1b2363" opacity="0.86" />
+</svg>`;
+
+const MILKY_WAY_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 360" preserveAspectRatio="none">
+  <defs>
+    <radialGradient id="au1" cx="35%" cy="42%" r="54%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.22" />
+      <stop offset="52%" stop-color="#6366f1" stop-opacity="0.12" />
+      <stop offset="100%" stop-color="#312e81" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="au2" cx="72%" cy="38%" r="50%">
+      <stop offset="0%" stop-color="#a855f7" stop-opacity="0.22" />
+      <stop offset="55%" stop-color="#4f46e5" stop-opacity="0.10" />
       <stop offset="100%" stop-color="#1e1b4b" stop-opacity="0" />
     </radialGradient>
   </defs>
-  <ellipse cx="165" cy="135" rx="190" ry="110" fill="url(#au1)" />
-  <ellipse cx="320" cy="125" rx="175" ry="102" fill="url(#au2)" />
+  <ellipse cx="165" cy="145" rx="200" ry="105" transform="rotate(-14 165 145)" fill="url(#au1)" />
+  <ellipse cx="315" cy="128" rx="185" ry="96" transform="rotate(-14 315 128)" fill="url(#au2)" />
 </svg>`;
 
-const LIGHTNING_BOLT_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 340">
-  <path d="M 122 0 L 94 78 L 126 88 L 76 184 L 106 192 L 58 295" fill="none" stroke="rgba(196,181,253,0.45)" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" />
-  <path d="M 122 0 L 94 78 L 126 88 L 76 184 L 106 192 L 58 295" fill="none" stroke="#eef2ff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
-  <path d="M 94 78 L 62 126 L 76 134 L 46 176" fill="none" stroke="rgba(224,231,255,0.75)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+const LIGHTNING_BOLT_A_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 340">
+  <path d="M 122 0 L 94 78 L 126 88 L 76 184 L 106 192 L 58 295" fill="none" stroke="rgba(196,181,253,0.48)" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M 122 0 L 94 78 L 126 88 L 76 184 L 106 192 L 58 295" fill="none" stroke="#f5f3ff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M 94 78 L 62 126 L 76 134 L 46 176" fill="none" stroke="rgba(224,231,255,0.78)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
   <path d="M 106 192 L 138 232 L 128 242 L 154 274" fill="none" stroke="rgba(224,231,255,0.68)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
 </svg>`;
 
-function buildCloudBankSvg(primary: string, rim: string, opacityMain: number, opacityRim: number): string {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 200" preserveAspectRatio="none">
-    <defs>
-      <radialGradient id="cb1" cx="50%" cy="50%" r="50%">
-        <stop offset="0%" stop-color="${primary}" stop-opacity="${opacityMain}" />
-        <stop offset="56%" stop-color="${primary}" stop-opacity="${(opacityMain * 0.36).toFixed(2)}" />
-        <stop offset="100%" stop-color="${primary}" stop-opacity="0" />
-      </radialGradient>
-      <radialGradient id="cb2" cx="50%" cy="42%" r="50%">
-        <stop offset="0%" stop-color="${rim}" stop-opacity="${opacityRim}" />
-        <stop offset="55%" stop-color="${rim}" stop-opacity="${(opacityRim * 0.3).toFixed(2)}" />
-        <stop offset="100%" stop-color="${rim}" stop-opacity="0" />
-      </radialGradient>
-    </defs>
-    <ellipse cx="145" cy="105" rx="145" ry="66" fill="url(#cb1)" />
-    <ellipse cx="265" cy="82" rx="168" ry="74" fill="url(#cb2)" />
-    <ellipse cx="385" cy="112" rx="138" ry="62" fill="url(#cb1)" />
-  </svg>`;
-}
+const LIGHTNING_BOLT_B_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 320">
+  <path d="M 86 0 L 114 72 L 90 86 L 136 168 L 108 178 L 146 270" fill="none" stroke="rgba(165,180,252,0.44)" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M 86 0 L 114 72 L 90 86 L 136 168 L 108 178 L 146 270" fill="none" stroke="#eef2ff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M 114 72 L 148 118 L 134 128 L 166 162" fill="none" stroke="rgba(224,231,255,0.74)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+</svg>`;
 
-/* ───────────── Thematic Atmospheric Effect Components ───────────── */
+const SHEET_LIGHTNING_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 220" preserveAspectRatio="none">
+  <defs>
+    <radialGradient id="sl1" cx="56%" cy="32%" r="54%">
+      <stop offset="0%" stop-color="#ede9fe" stop-opacity="0.72" />
+      <stop offset="42%" stop-color="#a78bfa" stop-opacity="0.32" />
+      <stop offset="100%" stop-color="#4c1d95" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <rect width="420" height="220" fill="url(#sl1)" />
+</svg>`;
 
-function DriftingCloudLayer({
-  topPct,
-  height,
-  svg,
-  durationMs,
-  delayMs = 0,
-  rangeX,
-}: {
-  topPct: number;
-  height: number;
-  svg: string;
-  durationMs: number;
-  delayMs?: number;
-  rangeX: [number, number];
-}) {
-  const t = usePingPong(durationMs, delayMs);
-  const translateX = t.interpolate({ inputRange: [0, 1], outputRange: rangeX });
-  const translateY = t.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0, -7, 0] });
-  const opacity = t.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0.82, 1, 0.82] });
+/* ───────────── Thematic Realistic Atmospheric Components ───────────── */
 
-  return (
-    <Animated.View
-      pointerEvents="none"
-      style={{
-        position: 'absolute',
-        top: `${topPct}%`,
-        left: '-18%',
-        right: '-18%',
-        height,
-        opacity,
-        transform: [{ translateX }, { translateY }],
-      }}
-    >
-      <UniversalSvg xml={svg} width="100%" height="100%" resizeMode="stretch" />
-    </Animated.View>
-  );
-}
-
-function CloudDeck({ effectType }: { effectType: EffectType }) {
-  const { primary, rim, mainOp, rimOp } = useMemo(() => {
-    if (effectType === 'partly') return { primary: '#ffffff', rim: '#fef3c7', mainOp: 0.24, rimOp: 0.22 };
-    if (effectType === 'cloudy') return { primary: '#e2e8f0', rim: '#cbd5e1', mainOp: 0.22, rimOp: 0.18 };
-    if (effectType === 'cloudy-night' || effectType === 'partly-night') {
-      return { primary: '#94a3b8', rim: '#a5b4fc', mainOp: 0.17, rimOp: 0.15 };
+function CloudDeck({ effectType, width }: { effectType: EffectType; width: number }) {
+  const palette = useMemo(() => {
+    if (effectType === 'partly') {
+      return { lit: '#fffbeb', mid: '#f1f5f9', sh: '#94a3b8', op: 0.28, speed: 1 };
     }
-    if (effectType === 'storm') return { primary: '#c4b5fd', rim: '#64748b', mainOp: 0.18, rimOp: 0.22 };
-    return { primary: '#bae6fd', rim: '#94a3b8', mainOp: 0.18, rimOp: 0.16 };
+    if (effectType === 'cloudy') {
+      return { lit: '#f1f5f9', mid: '#cbd5e1', sh: '#475569', op: 0.26, speed: 0.95 };
+    }
+    if (effectType === 'cloudy-night' || effectType === 'partly-night') {
+      return { lit: '#cbd5e1', mid: '#64748b', sh: '#1e293b', op: 0.22, speed: 0.8 };
+    }
+    if (effectType === 'storm') {
+      return { lit: '#a5b4fc', mid: '#475569', sh: '#0f172a', op: 0.34, speed: 1.45 };
+    }
+    if (effectType === 'rain' || effectType === 'drizzle') {
+      return { lit: '#bae6fd', mid: '#475569', sh: '#1e293b', op: 0.28, speed: 1.25 };
+    }
+    return { lit: '#e2e8f0', mid: '#94a3b8', sh: '#475569', op: 0.22, speed: 0.85 };
   }, [effectType]);
 
-  const topSvg = useMemo(() => buildCloudBankSvg(primary, rim, mainOp, rimOp), [primary, rim, mainOp, rimOp]);
+  const tileW = Math.max(540, Math.round(width * 1.55));
+  const farSvg = useMemo(
+    () => buildVolumetricCloudTileSvg(palette.lit, palette.mid, palette.sh, palette.op * 0.78, 1),
+    [palette],
+  );
   const midSvg = useMemo(
-    () => buildCloudBankSvg(rim, primary, mainOp * 0.85, rimOp * 0.8),
-    [primary, rim, mainOp, rimOp],
+    () => buildVolumetricCloudTileSvg(palette.lit, palette.mid, palette.sh, palette.op, 2),
+    [palette],
+  );
+  const lowSvg = useMemo(
+    () => buildVolumetricCloudTileSvg(palette.mid, palette.sh, palette.sh, palette.op * 0.86, 3),
+    [palette],
   );
 
+  const s = palette.speed;
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
-      <DriftingCloudLayer topPct={2} height={190} svg={topSvg} durationMs={13_000} rangeX={[-34, 34]} />
-      <DriftingCloudLayer topPct={19} height={175} svg={midSvg} durationMs={17_500} delayMs={600} rangeX={[38, -32]} />
-      <DriftingCloudLayer topPct={40} height={160} svg={topSvg} durationMs={22_000} delayMs={1400} rangeX={[-26, 28]} />
+      <HorizontalParallaxSheet tileSvg={farSvg} topPct={-2} tileW={tileW} height={195} durationMs={Math.round(44_000 / s)} />
+      <HorizontalParallaxSheet tileSvg={midSvg} topPct={12} tileW={tileW} height={185} durationMs={Math.round(31_000 / s)} />
+      <HorizontalParallaxSheet tileSvg={lowSvg} topPct={30} tileW={tileW} height={165} durationMs={Math.round(23_000 / s)} />
     </View>
   );
 }
 
 function SunnyAtmosphere({ width, height, intense }: { width: number; height: number; intense: boolean }) {
-  const pulseA = usePingPong(3400, 0);
-  const pulseB = usePingPong(4700, 900);
-  const beamPulse = usePingPong(5200, 300);
+  const pulseA = usePingPong(3800, 0);
+  const pulseB = usePingPong(5400, 900);
+  const beamPulse = usePingPong(6200, 300);
 
-  const scaleA = pulseA.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1.18] });
-  const opacityA = pulseA.interpolate({ inputRange: [0, 1], outputRange: [intense ? 0.62 : 0.44, intense ? 0.98 : 0.72] });
+  const scaleA = pulseA.interpolate({ inputRange: [0, 1], outputRange: [0.95, 1.15] });
+  const opacityA = pulseA.interpolate({ inputRange: [0, 1], outputRange: [intense ? 0.68 : 0.46, intense ? 1 : 0.74] });
   const scaleB = pulseB.interpolate({ inputRange: [0, 1], outputRange: [1.08, 0.92] });
-  const opacityB = pulseB.interpolate({ inputRange: [0, 1], outputRange: [0.32, intense ? 0.72 : 0.52] });
+  const opacityB = pulseB.interpolate({ inputRange: [0, 1], outputRange: [0.34, intense ? 0.76 : 0.54] });
   const beamRotate = beamPulse.interpolate({ inputRange: [0, 1], outputRange: ['-4deg', '5deg'] });
-  const beamOpacity = beamPulse.interpolate({ inputRange: [0, 1], outputRange: [intense ? 0.45 : 0.28, intense ? 0.88 : 0.56] });
+  const beamOpacity = beamPulse.interpolate({ inputRange: [0, 1], outputRange: [intense ? 0.48 : 0.28, intense ? 0.9 : 0.58] });
+  const flareShift = beamPulse.interpolate({ inputRange: [0, 1], outputRange: [-10, 12] });
 
   const tileH = Math.max(520, Math.round(height));
-  const motesNear = useMemo(() => buildSunMotesSheetSvg(Math.max(360, width), tileH, intense ? 18 : 10, 1), [width, tileH, intense]);
-  const motesFar = useMemo(() => buildSunMotesSheetSvg(Math.max(360, width), tileH, intense ? 14 : 8, 2), [width, tileH, intense]);
+  const motesNear = useMemo(() => buildSunMotesSheetSvg(Math.max(360, width), tileH, intense ? 16 : 9, 1), [width, tileH, intense]);
+  const motesFar = useMemo(() => buildSunMotesSheetSvg(Math.max(360, width), tileH, intense ? 12 : 7, 2), [width, tileH, intense]);
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
-      {/* Sweeping volumetric sunbeams */}
+      {/* Crepuscular volumetric sunbeams */}
       <Animated.View
         pointerEvents="none"
+        renderToHardwareTextureAndroid
         style={{
           position: 'absolute',
-          top: -30,
-          right: -30,
-          width: Math.max(360, width * 1.05),
-          height: Math.max(360, width * 1.05),
+          top: -32,
+          right: -32,
+          width: Math.max(380, width * 1.12),
+          height: Math.max(380, width * 1.12),
           opacity: beamOpacity,
           transform: [{ rotate: beamRotate }],
         }}
@@ -629,15 +789,35 @@ function SunnyAtmosphere({ width, height, intense }: { width: number; height: nu
         <UniversalSvg xml={SUN_BEAMS_SVG} width="100%" height="100%" />
       </Animated.View>
 
+      {/* Subtle optical lens flare rings */}
+      {intense ? (
+        <Animated.View
+          pointerEvents="none"
+          renderToHardwareTextureAndroid
+          style={{
+            position: 'absolute',
+            top: 20,
+            right: 10,
+            width: Math.min(340, width),
+            height: Math.min(340, width),
+            opacity: opacityB,
+            transform: [{ translateX: flareShift }, { translateY: flareShift }],
+          }}
+        >
+          <UniversalSvg xml={LENS_FLARE_SVG} width="100%" height="100%" />
+        </Animated.View>
+      ) : null}
+
       {/* Primary pulsing solar corona */}
       <Animated.View
         pointerEvents="none"
+        renderToHardwareTextureAndroid
         style={{
           position: 'absolute',
-          top: -110,
-          right: -110,
-          width: 340,
-          height: 340,
+          top: -125,
+          right: -125,
+          width: 370,
+          height: 370,
           opacity: opacityA,
           transform: [{ scale: scaleA }],
         }}
@@ -645,15 +825,16 @@ function SunnyAtmosphere({ width, height, intense }: { width: number; height: nu
         <UniversalSvg xml={SUN_CORONA_SVG} width="100%" height="100%" />
       </Animated.View>
 
-      {/* Secondary warm halo breathing out of phase */}
+      {/* Secondary warm Mie halo */}
       <Animated.View
         pointerEvents="none"
+        renderToHardwareTextureAndroid
         style={{
           position: 'absolute',
-          top: -20,
-          right: -35,
-          width: 240,
-          height: 240,
+          top: -28,
+          right: -42,
+          width: 250,
+          height: 250,
           opacity: opacityB,
           transform: [{ scale: scaleB }],
         }}
@@ -667,20 +848,20 @@ function SunnyAtmosphere({ width, height, intense }: { width: number; height: nu
         viewportW={width}
         sheetW={Math.max(390, width)}
         tileH={tileH}
-        durationMs={12_000}
+        durationMs={13_500}
         direction="up"
         swayPx={14}
-        swayDurationMs={4600}
+        swayDurationMs={4800}
       />
       <ParallaxSheet
         tileSvg={motesFar}
         viewportW={width}
         sheetW={Math.max(390, width)}
         tileH={tileH}
-        durationMs={18_000}
+        durationMs={19_500}
         direction="up"
         swayPx={10}
-        swayDurationMs={6200}
+        swayDurationMs={6400}
       />
     </View>
   );
@@ -702,8 +883,8 @@ function ShootingStar({
   const [t] = useState(() => new Animated.Value(0));
   useEffect(() => {
     t.setValue(0);
-    const streakMs = 900;
-    const waitMs = Math.max(2500, cycleMs - streakMs);
+    const streakMs = 820;
+    const waitMs = Math.max(2800, cycleMs - streakMs);
     const anim = Animated.loop(
       Animated.sequence([
         Animated.delay(delayMs),
@@ -721,9 +902,9 @@ function ShootingStar({
     return () => anim.stop();
   }, [t, cycleMs, delayMs]);
 
-  const translateX = t.interpolate({ inputRange: [0, 1], outputRange: [-20, 175] });
-  const translateY = t.interpolate({ inputRange: [0, 1], outputRange: [-12, 112] });
-  const opacity = t.interpolate({ inputRange: [0, 0.14, 0.65, 1], outputRange: [0, 1, 0.72, 0] });
+  const translateX = t.interpolate({ inputRange: [0, 1], outputRange: [-20, 185] });
+  const translateY = t.interpolate({ inputRange: [0, 1], outputRange: [-12, 118] });
+  const opacity = t.interpolate({ inputRange: [0, 0.14, 0.65, 1], outputRange: [0, 1, 0.74, 0] });
   const scaleX = t.interpolate({ inputRange: [0, 0.25, 1], outputRange: [0.2, 1, 0.35] });
 
   return (
@@ -740,7 +921,7 @@ function ShootingStar({
       }}
     >
       <LinearGradient
-        colors={['rgba(255,255,255,0)', 'rgba(165,243,252,0.85)', '#ffffff']}
+        colors={['rgba(255,255,255,0)', 'rgba(186,230,253,0.85)', '#ffffff']}
         start={{ x: 0, y: 0.5 }}
         end={{ x: 1, y: 0.5 }}
         style={{ flex: 1, borderRadius: 2 }}
@@ -751,134 +932,195 @@ function ShootingStar({
 
 function NightAtmosphere({ width, height, starry }: { width: number; height: number; starry: boolean }) {
   const twinkleA = usePingPong(2400, 0);
-  const twinkleB = usePingPong(3300, 1100);
-  const aurora = usePingPong(6800, 0);
+  const twinkleB = usePingPong(3400, 1100);
+  const aurora = usePingPong(7200, 0);
 
-  const opA = twinkleA.interpolate({ inputRange: [0, 1], outputRange: [0.42, 1] });
-  const opB = twinkleB.interpolate({ inputRange: [0, 1], outputRange: [1, 0.36] });
-  const auroraX = aurora.interpolate({ inputRange: [0, 1], outputRange: [-24, 24] });
-  const auroraOp = aurora.interpolate({ inputRange: [0, 1], outputRange: [0.55, 0.95] });
+  const opA = twinkleA.interpolate({ inputRange: [0, 1], outputRange: [0.38, 1] });
+  const opB = twinkleB.interpolate({ inputRange: [0, 1], outputRange: [1, 0.34] });
+  const auroraX = aurora.interpolate({ inputRange: [0, 1], outputRange: [-22, 22] });
+  const auroraOp = aurora.interpolate({ inputRange: [0, 1], outputRange: [0.5, 0.92] });
+  const moonScale = aurora.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1.05] });
 
   const sheetW = Math.max(360, Math.round(width));
   const sheetH = Math.max(560, Math.round(height));
-  const starsA = useMemo(() => buildStarfieldSvg(sheetW, sheetH, starry ? 30 : 18, 11, true), [sheetW, sheetH, starry]);
-  const starsB = useMemo(() => buildStarfieldSvg(sheetW, sheetH, starry ? 28 : 16, 23, false), [sheetW, sheetH, starry]);
+  const starsA = useMemo(() => buildStarfieldSvg(sheetW, sheetH, starry ? 34 : 20, 11, true), [sheetW, sheetH, starry]);
+  const starsB = useMemo(() => buildStarfieldSvg(sheetW, sheetH, starry ? 30 : 18, 23, false), [sheetW, sheetH, starry]);
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
-      {/* Breathing cosmic aurora wash */}
+      {/* Subtle Milky Way / night sky nebula glow */}
       <Animated.View
         pointerEvents="none"
+        renderToHardwareTextureAndroid
         style={{
           position: 'absolute',
-          top: '6%',
+          top: '4%',
           left: '-12%',
           right: '-12%',
-          height: 320,
+          height: 350,
           opacity: auroraOp,
           transform: [{ translateX: auroraX }],
         }}
       >
-        <UniversalSvg xml={AURORA_SVG} width="100%" height="100%" resizeMode="stretch" />
+        <UniversalSvg xml={MILKY_WAY_SVG} width="100%" height="100%" resizeMode="stretch" />
+      </Animated.View>
+
+      {/* Soft glowing crescent moon & atmospheric lunar halo */}
+      <Animated.View
+        pointerEvents="none"
+        renderToHardwareTextureAndroid
+        style={{
+          position: 'absolute',
+          top: -16,
+          right: -12,
+          width: 210,
+          height: 210,
+          opacity: starry ? 0.92 : 0.58,
+          transform: [{ scale: moonScale }],
+        }}
+      >
+        <UniversalSvg xml={MOON_HALO_SVG} width="100%" height="100%" />
       </Animated.View>
 
       {/* Two out-of-phase twinkling star layers */}
-      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: opA }]}>
-        <UniversalSvg xml={starsA} width="100%" height={Math.round(sheetH * 0.68) + 20} />
+      <Animated.View pointerEvents="none" renderToHardwareTextureAndroid style={[StyleSheet.absoluteFill, { opacity: opA }]}>
+        <UniversalSvg xml={starsA} width="100%" height={Math.round(sheetH * 0.7) + 20} />
       </Animated.View>
-      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: opB }]}>
-        <UniversalSvg xml={starsB} width="100%" height={Math.round(sheetH * 0.68) + 20} />
+      <Animated.View pointerEvents="none" renderToHardwareTextureAndroid style={[StyleSheet.absoluteFill, { opacity: opB }]}>
+        <UniversalSvg xml={starsB} width="100%" height={Math.round(sheetH * 0.7) + 20} />
       </Animated.View>
 
-      {/* Periodic shooting stars */}
-      <ShootingStar topPct={12} leftPct={14} width={96} cycleMs={9500} delayMs={1800} />
-      <ShootingStar topPct={28} leftPct={48} width={72} cycleMs={14_000} delayMs={6200} />
+      {/* Periodic meteors / shooting stars */}
+      <ShootingStar topPct={11} leftPct={12} width={96} cycleMs={9800} delayMs={1600} />
+      <ShootingStar topPct={27} leftPct={44} width={74} cycleMs={14_500} delayMs={6400} />
     </View>
   );
 }
 
 function StormLightning() {
   const [flash] = useState(() => new Animated.Value(0));
-  const [bolt] = useState(() => new Animated.Value(0));
+  const [sheet] = useState(() => new Animated.Value(0));
+  const [boltA] = useState(() => new Animated.Value(0));
+  const [boltB] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
     flash.setValue(0);
-    bolt.setValue(0);
+    sheet.setValue(0);
+    boltA.setValue(0);
+    boltB.setValue(0);
     const anim = Animated.loop(
       Animated.sequence([
-        Animated.delay(3400),
+        Animated.delay(2800),
+        // Distant cloud-to-cloud sheet rumble
+        Animated.timing(sheet, { toValue: 0.75, duration: 90, useNativeDriver: USE_NATIVE_DRIVER }),
+        Animated.timing(sheet, { toValue: 0.12, duration: 140, useNativeDriver: USE_NATIVE_DRIVER }),
+        // Primary double-flicker strike (right bolt)
         Animated.parallel([
-          Animated.timing(flash, { toValue: 0.34, duration: 70, useNativeDriver: USE_NATIVE_DRIVER }),
-          Animated.timing(bolt, { toValue: 0.95, duration: 70, useNativeDriver: USE_NATIVE_DRIVER }),
+          Animated.timing(flash, { toValue: 0.3, duration: 65, useNativeDriver: USE_NATIVE_DRIVER }),
+          Animated.timing(sheet, { toValue: 1, duration: 65, useNativeDriver: USE_NATIVE_DRIVER }),
+          Animated.timing(boltA, { toValue: 0.96, duration: 65, useNativeDriver: USE_NATIVE_DRIVER }),
         ]),
         Animated.parallel([
-          Animated.timing(flash, { toValue: 0.06, duration: 90, useNativeDriver: USE_NATIVE_DRIVER }),
-          Animated.timing(bolt, { toValue: 0.18, duration: 90, useNativeDriver: USE_NATIVE_DRIVER }),
+          Animated.timing(flash, { toValue: 0.05, duration: 85, useNativeDriver: USE_NATIVE_DRIVER }),
+          Animated.timing(boltA, { toValue: 0.2, duration: 85, useNativeDriver: USE_NATIVE_DRIVER }),
         ]),
         Animated.parallel([
-          Animated.timing(flash, { toValue: 0.52, duration: 80, useNativeDriver: USE_NATIVE_DRIVER }),
-          Animated.timing(bolt, { toValue: 1, duration: 80, useNativeDriver: USE_NATIVE_DRIVER }),
+          Animated.timing(flash, { toValue: 0.48, duration: 75, useNativeDriver: USE_NATIVE_DRIVER }),
+          Animated.timing(boltA, { toValue: 1, duration: 75, useNativeDriver: USE_NATIVE_DRIVER }),
         ]),
         Animated.parallel([
           Animated.timing(flash, { toValue: 0, duration: 420, easing: Easing.out(Easing.quad), useNativeDriver: USE_NATIVE_DRIVER }),
-          Animated.timing(bolt, { toValue: 0, duration: 280, easing: Easing.out(Easing.quad), useNativeDriver: USE_NATIVE_DRIVER }),
+          Animated.timing(sheet, { toValue: 0, duration: 460, easing: Easing.out(Easing.quad), useNativeDriver: USE_NATIVE_DRIVER }),
+          Animated.timing(boltA, { toValue: 0, duration: 260, easing: Easing.out(Easing.quad), useNativeDriver: USE_NATIVE_DRIVER }),
         ]),
-        Animated.delay(2400),
+        Animated.delay(3600),
+        // Secondary strike (left-center bolt)
+        Animated.parallel([
+          Animated.timing(flash, { toValue: 0.38, duration: 70, useNativeDriver: USE_NATIVE_DRIVER }),
+          Animated.timing(sheet, { toValue: 0.88, duration: 70, useNativeDriver: USE_NATIVE_DRIVER }),
+          Animated.timing(boltB, { toValue: 0.95, duration: 70, useNativeDriver: USE_NATIVE_DRIVER }),
+        ]),
+        Animated.parallel([
+          Animated.timing(flash, { toValue: 0, duration: 360, easing: Easing.out(Easing.quad), useNativeDriver: USE_NATIVE_DRIVER }),
+          Animated.timing(sheet, { toValue: 0, duration: 390, easing: Easing.out(Easing.quad), useNativeDriver: USE_NATIVE_DRIVER }),
+          Animated.timing(boltB, { toValue: 0, duration: 240, easing: Easing.out(Easing.quad), useNativeDriver: USE_NATIVE_DRIVER }),
+        ]),
+        Animated.delay(1800),
       ]),
     );
     anim.start();
     return () => anim.stop();
-  }, [flash, bolt]);
+  }, [flash, sheet, boltA, boltB]);
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
+      {/* Cloud underside sheet illumination */}
       <Animated.View
         pointerEvents="none"
-        style={[
-          StyleSheet.absoluteFill,
-          { backgroundColor: '#e0e7ff', opacity: flash },
-        ]}
-      />
-      <Animated.View
-        pointerEvents="none"
+        renderToHardwareTextureAndroid
         style={{
           position: 'absolute',
           top: 0,
-          right: '14%',
-          width: 170,
-          height: 270,
-          opacity: bolt,
+          left: 0,
+          right: 0,
+          height: 230,
+          opacity: sheet,
         }}
       >
-        <UniversalSvg xml={LIGHTNING_BOLT_SVG} width="100%" height="100%" />
+        <UniversalSvg xml={SHEET_LIGHTNING_SVG} width="100%" height="100%" resizeMode="stretch" />
+      </Animated.View>
+      <Animated.View
+        pointerEvents="none"
+        style={[StyleSheet.absoluteFill, { backgroundColor: '#e0e7ff', opacity: flash }]}
+      />
+      <Animated.View
+        pointerEvents="none"
+        renderToHardwareTextureAndroid
+        style={{ position: 'absolute', top: 0, right: '12%', width: 175, height: 275, opacity: boltA }}
+      >
+        <UniversalSvg xml={LIGHTNING_BOLT_A_SVG} width="100%" height="100%" />
+      </Animated.View>
+      <Animated.View
+        pointerEvents="none"
+        renderToHardwareTextureAndroid
+        style={{ position: 'absolute', top: 0, left: '10%', width: 165, height: 255, opacity: boltB }}
+      >
+        <UniversalSvg xml={LIGHTNING_BOLT_B_SVG} width="100%" height="100%" />
       </Animated.View>
     </View>
   );
 }
 
 function RainAtmosphere({ width, height, storm }: { width: number; height: number; storm: boolean }) {
-  const sheetW = Math.max(460, Math.round(width + 130));
+  const sheetW = Math.max(460, Math.round(width + 140));
   const tileH = Math.max(540, Math.round(height));
   const tilt = storm ? 14 : 10;
 
   const farSvg = useMemo(
-    () => buildRainSheetSvg(sheetW, tileH, storm ? 26 : 22, 1, 14, 24, 1.0, '#93c5fd', '#bfdbfe'),
+    () => buildRainSheetSvg(sheetW, tileH, storm ? 30 : 24, 1, 14, 24, 0.95, '#93c5fd', '#bfdbfe', false),
     [sheetW, tileH, storm],
   );
   const midSvg = useMemo(
-    () => buildRainSheetSvg(sheetW, tileH, storm ? 24 : 20, 2, 22, 36, 1.4, '#60a5fa', '#bae6fd'),
+    () => buildRainSheetSvg(sheetW, tileH, storm ? 26 : 22, 2, 22, 38, 1.35, '#60a5fa', '#bae6fd', true),
     [sheetW, tileH, storm],
   );
   const nearSvg = useMemo(
-    () => buildRainSheetSvg(sheetW, tileH, storm ? 18 : 14, 3, 32, 52, 2.0, '#67e8f9', '#ecfeff'),
+    () => buildRainSheetSvg(sheetW, tileH, storm ? 20 : 16, 3, 34, 56, 1.9, '#67e8f9', '#ecfeff', true),
     [sheetW, tileH, storm],
   );
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
-      <ParallaxSheet tileSvg={farSvg} viewportW={width} sheetW={sheetW} tileH={tileH} durationMs={storm ? 920 : 1150} rotateDeg={tilt} />
-      <ParallaxSheet tileSvg={midSvg} viewportW={width} sheetW={sheetW} tileH={tileH} durationMs={storm ? 650 : 790} rotateDeg={tilt} />
-      <ParallaxSheet tileSvg={nearSvg} viewportW={width} sheetW={sheetW} tileH={tileH} durationMs={storm ? 450 : 560} rotateDeg={tilt} />
+      <ParallaxSheet tileSvg={farSvg} viewportW={width} sheetW={sheetW} tileH={tileH} durationMs={storm ? 920 : 1180} rotateDeg={tilt} />
+      <ParallaxSheet tileSvg={midSvg} viewportW={width} sheetW={sheetW} tileH={tileH} durationMs={storm ? 640 : 790} rotateDeg={tilt} />
+      <ParallaxSheet tileSvg={nearSvg} viewportW={width} sheetW={sheetW} tileH={tileH} durationMs={storm ? 440 : 560} rotateDeg={tilt} />
+      {/* Atmospheric rain mist near lower viewport */}
+      <LinearGradient
+        colors={['rgba(186,230,253,0)', 'rgba(186,230,253,0.06)', 'rgba(14,116,144,0.14)']}
+        locations={[0, 0.65, 1]}
+        style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: Math.round(height * 0.34) }}
+        pointerEvents="none"
+      />
       {storm ? <StormLightning /> : null}
     </View>
   );
@@ -889,17 +1131,17 @@ function DrizzleAtmosphere({ width, height }: { width: number; height: number })
   const tileH = Math.max(540, Math.round(height));
 
   const farSvg = useMemo(
-    () => buildRainSheetSvg(sheetW, tileH, 24, 5, 9, 16, 1.0, '#67e8f9', '#cffafe'),
+    () => buildRainSheetSvg(sheetW, tileH, 26, 5, 9, 16, 0.9, '#67e8f9', '#cffafe', false),
     [sheetW, tileH],
   );
   const nearSvg = useMemo(
-    () => buildRainSheetSvg(sheetW, tileH, 20, 6, 12, 22, 1.35, '#a5f3fc', '#ecfeff'),
+    () => buildRainSheetSvg(sheetW, tileH, 20, 6, 13, 24, 1.3, '#a5f3fc', '#ecfeff', true),
     [sheetW, tileH],
   );
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
-      <ParallaxSheet tileSvg={farSvg} viewportW={width} sheetW={sheetW} tileH={tileH} durationMs={2000} rotateDeg={6} />
+      <ParallaxSheet tileSvg={farSvg} viewportW={width} sheetW={sheetW} tileH={tileH} durationMs={2050} rotateDeg={6} />
       <ParallaxSheet tileSvg={nearSvg} viewportW={width} sheetW={sheetW} tileH={tileH} durationMs={1350} rotateDeg={6} />
     </View>
   );
@@ -909,75 +1151,30 @@ function SnowAtmosphere({ width, height }: { width: number; height: number }) {
   const sheetW = Math.max(440, Math.round(width + 90));
   const tileH = Math.max(540, Math.round(height));
 
-  const farSvg = useMemo(() => buildSnowSheetSvg(sheetW, tileH, 24, 1, 1.4, 2.5, false), [sheetW, tileH]);
-  const midSvg = useMemo(() => buildSnowSheetSvg(sheetW, tileH, 20, 2, 2.4, 4.0, false), [sheetW, tileH]);
-  const bokehSvg = useMemo(() => buildSnowSheetSvg(sheetW, tileH, 14, 3, 4.5, 8.2, true), [sheetW, tileH]);
+  const farSvg = useMemo(() => buildSnowSheetSvg(sheetW, tileH, 28, 1, 1.2, 2.2, 'powder'), [sheetW, tileH]);
+  const midSvg = useMemo(() => buildSnowSheetSvg(sheetW, tileH, 18, 2, 2.2, 3.6, 'crystal'), [sheetW, tileH]);
+  const bokehSvg = useMemo(() => buildSnowSheetSvg(sheetW, tileH, 14, 3, 4.6, 8.4, 'bokeh'), [sheetW, tileH]);
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
-      <ParallaxSheet tileSvg={farSvg} viewportW={width} sheetW={sheetW} tileH={tileH} durationMs={9600} swayPx={12} swayDurationMs={5400} />
+      <ParallaxSheet tileSvg={farSvg} viewportW={width} sheetW={sheetW} tileH={tileH} durationMs={9800} swayPx={12} swayDurationMs={5400} />
       <ParallaxSheet tileSvg={midSvg} viewportW={width} sheetW={sheetW} tileH={tileH} durationMs={6600} swayPx={20} swayDurationMs={4200} />
       <ParallaxSheet tileSvg={bokehSvg} viewportW={width} sheetW={sheetW} tileH={tileH} durationMs={4800} swayPx={28} swayDurationMs={3600} />
     </View>
   );
 }
 
-function FogBand({
-  topPct,
-  height,
-  durationMs,
-  delayMs,
-  reverse,
-  peakOpacity,
-}: {
-  topPct: number;
-  height: number;
-  durationMs: number;
-  delayMs: number;
-  reverse?: boolean;
-  peakOpacity: number;
-}) {
-  const t = usePingPong(durationMs, delayMs);
-  const translateX = t.interpolate({
-    inputRange: [0, 1],
-    outputRange: reverse ? [36, -36] : [-36, 36],
-  });
-  const opacity = t.interpolate({
-    inputRange: [0, 0.5, 1],
-    outputRange: [peakOpacity * 0.55, peakOpacity, peakOpacity * 0.55],
-  });
+function FogAtmosphere({ width }: { width: number }) {
+  const tileW = Math.max(560, Math.round(width * 1.6));
+  const topSvg = useMemo(() => buildFogBankTileSvg(0.24, 1), []);
+  const midSvg = useMemo(() => buildFogBankTileSvg(0.28, 2), []);
+  const lowSvg = useMemo(() => buildFogBankTileSvg(0.22, 3), []);
 
-  return (
-    <Animated.View
-      pointerEvents="none"
-      style={{
-        position: 'absolute',
-        left: '-14%',
-        right: '-14%',
-        top: `${topPct}%`,
-        height,
-        opacity,
-        transform: [{ translateX }],
-      }}
-    >
-      <LinearGradient
-        colors={['rgba(255,255,255,0)', 'rgba(241,245,249,0.22)', 'rgba(226,232,240,0.14)', 'rgba(255,255,255,0)']}
-        locations={[0, 0.35, 0.68, 1]}
-        start={{ x: 0.5, y: 0 }}
-        end={{ x: 0.5, y: 1 }}
-        style={{ flex: 1 }}
-      />
-    </Animated.View>
-  );
-}
-
-function FogAtmosphere() {
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
-      <FogBand topPct={8} height={150} durationMs={7200} delayMs={0} peakOpacity={0.9} />
-      <FogBand topPct={28} height={190} durationMs={9800} delayMs={700} reverse peakOpacity={0.95} />
-      <FogBand topPct={52} height={180} durationMs={12_000} delayMs={1500} peakOpacity={0.85} />
-      <FogBand topPct={72} height={170} durationMs={8600} delayMs={400} reverse peakOpacity={0.78} />
+      <HorizontalParallaxSheet tileSvg={topSvg} topPct={6} tileW={tileW} height={190} durationMs={26_000} />
+      <HorizontalParallaxSheet tileSvg={midSvg} topPct={30} tileW={tileW} height={210} durationMs={34_000} reverse />
+      <HorizontalParallaxSheet tileSvg={lowSvg} topPct={58} tileW={tileW} height={200} durationMs={22_000} />
     </View>
   );
 }
@@ -1000,12 +1197,12 @@ const BackgroundEffects = React.memo(function BackgroundEffects({
       {effectType === 'starry' || effectType === 'partly-night' ? (
         <NightAtmosphere width={width} height={height} starry={effectType === 'starry'} />
       ) : null}
-      {CLOUD_EFFECTS.includes(effectType) ? <CloudDeck effectType={effectType} /> : null}
+      {CLOUD_EFFECTS.includes(effectType) ? <CloudDeck effectType={effectType} width={width} /> : null}
       {effectType === 'rain' ? <RainAtmosphere width={width} height={height} storm={false} /> : null}
       {effectType === 'storm' ? <RainAtmosphere width={width} height={height} storm /> : null}
       {effectType === 'drizzle' ? <DrizzleAtmosphere width={width} height={height} /> : null}
       {effectType === 'snow' ? <SnowAtmosphere width={width} height={height} /> : null}
-      {effectType === 'fog' ? <FogAtmosphere /> : null}
+      {effectType === 'fog' ? <FogAtmosphere width={width} /> : null}
     </View>
   );
 });
@@ -1077,7 +1274,7 @@ export function WeatherBackground({ weatherCode, isDay, paused = false, children
     <View style={styles.container}>
       {baseSvgLayer}
 
-      {/* Vivid grouped parallax effects (paused under overlays, backgrounded app, or Reduce Motion) */}
+      {/* Vivid hardware-cached atmospheric effects (paused under overlays, backgrounded app, or Reduce Motion) */}
       {shouldAnimate ? (
         <BackgroundEffects effectType={effectType} width={Math.max(320, width)} height={Math.max(640, height)} />
       ) : CLOUD_EFFECTS.includes(effectType) ? (

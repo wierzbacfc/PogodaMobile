@@ -21,12 +21,13 @@ interface DayDetailChartProps {
   isToday: boolean;
   currentIdx: number;
   hourly: HourlyData;
+  onHorizontalLock?: (locked: boolean) => void;
 }
 
 const COL_WIDTH = 34;
 const SVG_HEIGHT = 64;
 
-export function DayDetailChart({ dateStr, isToday, currentIdx, hourly }: DayDetailChartProps) {
+export function DayDetailChart({ dateStr, isToday, currentIdx, hourly, onHorizontalLock }: DayDetailChartProps) {
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [activeHourIdx, setActiveHourIdx] = useState<number | null>(null);
 
@@ -369,7 +370,14 @@ export function DayDetailChart({ dateStr, isToday, currentIdx, hourly }: DayDeta
         ref={scrollRef}
         horizontal
         nestedScrollEnabled
+        directionalLockEnabled
         showsHorizontalScrollIndicator={false}
+        onTouchStart={() => onHorizontalLock?.(true)}
+        onTouchEnd={() => onHorizontalLock?.(false)}
+        onTouchCancel={() => onHorizontalLock?.(false)}
+        onScrollBeginDrag={() => onHorizontalLock?.(true)}
+        onScrollEndDrag={() => onHorizontalLock?.(false)}
+        onMomentumScrollEnd={() => onHorizontalLock?.(false)}
         contentContainerStyle={{ paddingVertical: 2 }}
       >
         <View style={{ width: chartWidth, position: 'relative', gap: 4 }}>
@@ -382,6 +390,7 @@ export function DayDetailChart({ dateStr, isToday, currentIdx, hourly }: DayDeta
                 <Pressable
                   key={h.idx}
                   onPress={() => toggleHour(idx)}
+                  accessibilityRole="button"
                   accessibilityLabel={`Szczegóły pogody o ${String(h.hourNum).padStart(2, '0')}:00`}
                   style={[
                     styles.hourBtn,

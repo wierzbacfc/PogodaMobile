@@ -12,6 +12,7 @@ import {
 import type { AirQualityData, DailyData, HourlyData, SavedLocation } from '../lib/types';
 import { formatTemp, getLocationSourceLabel } from '../lib/utils';
 import { getWeatherInfo } from '../lib/weather-codes';
+import { CardRainOverlay, type RainIntensity } from './CardRainOverlay';
 import { CommuteHoursDialog } from './CommuteHoursDialog';
 import { Icon } from './Icon';
 import { SummaryTiles } from './SummaryTiles';
@@ -38,6 +39,9 @@ interface HeroCardProps {
   onOpenCities: () => void;
   commuteHours?: CommuteHours;
   onChangeCommuteHours?: (next: CommuteHours) => void;
+  now?: number;
+  rainIntensity?: RainIntensity;
+  rainPaused?: boolean;
 }
 
 function getVerdictColors(verdict: CommuteVerdict) {
@@ -105,7 +109,7 @@ function HourMiniCard({ h }: { h: CommuteHourDetail }) {
   );
 }
 
-export function HeroCard({
+export const HeroCard = React.memo(function HeroCard({
   location,
   hourly,
   daily,
@@ -120,6 +124,9 @@ export function HeroCard({
   onOpenCities,
   commuteHours = DEFAULT_COMMUTE_HOURS,
   onChangeCommuteHours,
+  now,
+  rainIntensity = 'none',
+  rainPaused = false,
 }: HeroCardProps) {
   const [expandedCard, setExpandedCard] = useState<'bike' | null>(null);
   const [hoursDialogOpen, setHoursDialogOpen] = useState(false);
@@ -171,11 +178,8 @@ export function HeroCard({
     return d.getFullYear() !== now.getFullYear() || d.getMonth() !== now.getMonth() || d.getDate() !== now.getDate();
   }, [lastUpdated]);
 
-  const [clockNow, setClockNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setClockNow(Date.now()), 60_000);
-    return () => clearInterval(id);
-  }, []);
+  const [fallbackNow] = useState(() => Date.now());
+  const clockNow = now ?? fallbackNow;
   const isStaleCache = isFromCache && (!lastUpdated || clockNow - lastUpdated > 15 * 60 * 1000);
   const isSaved = isFallback || isStaleCache;
   const refreshLabel = lastUpdated
@@ -191,6 +195,7 @@ export function HeroCard({
   const spinRotate = spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
 
   return (
+    <View style={styles.rainShell}>
     <LinearGradient
       colors={['rgba(24,24,27,0.88)', 'rgba(9,9,11,0.78)', 'rgba(9,9,11,0.88)']}
       locations={[0, 0.5, 1]}
@@ -431,14 +436,19 @@ export function HeroCard({
         />
       ) : null}
     </LinearGradient>
+    <CardRainOverlay intensity={rainIntensity} paused={rainPaused} seed={1} borderRadius={24} density="full" />
+    </View>
   );
-}
+});
 
 function verdictColorsFor(verdict: CommuteVerdict) {
   return getVerdictColors(verdict);
 }
 
 const styles = StyleSheet.create({
+  rainShell: {
+    position: 'relative',
+  },
   card: {
     borderRadius: 24,
     borderWidth: 1,

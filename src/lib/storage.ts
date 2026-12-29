@@ -8,6 +8,23 @@ const WEATHER_CACHE_KEY = 'pogoda_mobile:weather_cache:v1';
 const WIDGET_SNAPSHOT_KEY = 'pogoda_mobile:widget_snapshot:v1';
 const COMMUTE_HOURS_KEY = 'pogoda_mobile:commute_hours:v1';
 const SHOW_SECOND_WEEK_KEY = 'pogoda_mobile:show_second_week:v1';
+const RADAR_BASEMAP_KEY = 'pogoda_mobile:radar_basemap:v1';
+
+export async function loadRadarBasemap(): Promise<'dark' | 'light'> {
+  try {
+    return (await AsyncStorage.getItem(RADAR_BASEMAP_KEY)) === 'light' ? 'light' : 'dark';
+  } catch {
+    return 'dark';
+  }
+}
+
+export async function saveRadarBasemap(basemap: 'dark' | 'light'): Promise<void> {
+  try {
+    await AsyncStorage.setItem(RADAR_BASEMAP_KEY, basemap);
+  } catch {
+    // Ignore storage error
+  }
+}
 
 export async function loadShowSecondWeek(): Promise<boolean> {
   try {

@@ -2,8 +2,25 @@
  * Radar opadów, prognoza opadów 12 h i zachmurzenie ECCC / GDPS.
  * Port z Pogoda/src/lib/radar.ts (PWA), z parsowaniem XML bez DOMParser (działa też w React Native).
  */
+import { fetchJsonWithTimeout, fetchTextWithTimeout } from './api';
+
+export const RADAR_TIMEOUT_MS = 12_000;
 
 export type RadarMode = 'forecast' | 'radar';
+export type RadarBasemap = 'dark' | 'light';
+
+export const BASEMAP_TILES: Record<RadarBasemap, { base: string; labels: string; bg: string }> = {
+  dark: {
+    base: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+    labels: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
+    bg: '#1c1f24',
+  },
+  light: {
+    base: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+    labels: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
+    bg: '#d9dfe6',
+  },
+};
 
 export interface RadarFrame {
   time: number;
@@ -47,11 +64,14 @@ function extractAttribute(tag: string, name: string): string | undefined {
   return match?.[1];
 }
 
-export async function fetchCloudTimeline(signal?: AbortSignal): Promise<CloudTimeline> {
+export async function fetchCloudTimeline(
+  signal?: AbortSignal,
+  timeoutMs = RADAR_TIMEOUT_MS,
+): Promise<CloudTimeline> {
   const url = `${CLOUD_MAP_URL}?service=WMS&version=1.3.0&request=GetCapabilities&layer=${CLOUD_LAYER}`;
-  const response = await fetch(url, { signal });
-  if (!response.ok) throw new Error('Zachmurzenie jest chwilowo niedostępne.');
-  const xml = await response.text();
+  const response = await fetchTextWithTimeout(url, timeoutMs, { signal });
+  if (!response.ok || response.data === null) throw new Error('Zachmurzenie jest chwilowo niedostępne.');
+  const xml = response.data;
   // Find the <Layer> block for our layer (it has no nested layers).
   const layerStart = xml.indexOf(`<Name>${CLOUD_LAYER}</Name>`);
   if (layerStart < 0) throw new Error('Brak dostępnej prognozy zachmurzenia.');
@@ -99,11 +119,14 @@ interface RadarTimelineResponse {
   radar?: { past?: unknown };
 }
 
-export async function fetchRadarTimeline(signal?: AbortSignal): Promise<RadarTimeline> {
-  const response = await fetch(RADAR_TIMELINE_URL, { signal });
-  if (!response.ok) throw new Error('Radar opadów jest chwilowo niedostępny.');
+export async function fetchRadarTimeline(
+  signal?: AbortSignal,
+  timeoutMs = RADAR_TIMEOUT_MS,
+): Promise<RadarTimeline> {
+  const response = await fetchJsonWithTimeout<RadarTimelineResponse>(RADAR_TIMELINE_URL, timeoutMs, { signal });
+  if (!response.ok || !response.data) throw new Error('Radar opadów jest chwilowo niedostępny.');
 
-  const data = (await response.json()) as RadarTimelineResponse;
+  const data = response.data;
   const past = data?.radar?.past;
   if (data?.host !== RADAR_HOST || !Array.isArray(past)) {
     throw new Error('Brak dostępnych obrazów radarowych.');

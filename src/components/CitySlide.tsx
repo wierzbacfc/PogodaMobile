@@ -23,6 +23,7 @@ import {
   getDateKeyFromHour,
   getLastWeatherHourIndex,
 } from '../lib/utils';
+import { getRainIntensity } from './CardRainOverlay';
 import { DailyForecastList } from './DailyForecastList';
 import { DetailsGrid } from './DetailsGrid';
 import { HeroCard } from './HeroCard';
@@ -44,6 +45,8 @@ interface CitySlideProps {
   onShowSecondWeekChange: (show: boolean) => void;
   commuteHours: CommuteHours;
   onChangeCommuteHours: (next: CommuteHours) => void;
+  onHorizontalLock?: (locked: boolean) => void;
+  animationsPaused?: boolean;
 }
 
 function lastHourIndexWithData(weather: WeatherResult): number {
@@ -123,6 +126,8 @@ export const CitySlide = React.memo(function CitySlide({
   onShowSecondWeekChange,
   commuteHours,
   onChangeCommuteHours,
+  onHorizontalLock,
+  animationsPaused = false,
 }: CitySlideProps) {
   const currentIdx = useMemo(
     () => (weather ? getCurrentHourIndex(weather.hourly.time, weather.timezone, new Date(now)) : -1),
@@ -141,6 +146,8 @@ export const CitySlide = React.memo(function CitySlide({
 
   const todayDateKey = hasWeather ? getDateKeyFromHour(weather!.hourly.time[currentIdx]) : '';
   const dailyIdx = hasWeather ? getDailyIndexForDate(weather!.daily, todayDateKey) : 0;
+  const currentCode = hasWeather ? (weather!.hourly.weathercode[currentIdx] ?? 0) : 0;
+  const rainIntensity = hasWeather ? getRainIntensity(currentCode) : 'none';
 
   // Keep an opened metric bubble clear of the floating bottom dock: the tile grid sits at the
   // bottom of the feed, so without this the bubble opens underneath the toolbar.
@@ -183,10 +190,12 @@ export const CitySlide = React.memo(function CitySlide({
   return (
     <ScrollView
       ref={scrollRef}
+      nestedScrollEnabled
       contentContainerStyle={styles.scrollContent}
       showsVerticalScrollIndicator={false}
       overScrollMode="never"
       onScroll={handleScroll}
+      onScrollBeginDrag={() => onHorizontalLock?.(false)}
       scrollEventThrottle={16}
       onLayout={handleScrollLayout}
       refreshControl={
@@ -234,11 +243,17 @@ export const CitySlide = React.memo(function CitySlide({
             onOpenCities={onOpenCities}
             commuteHours={commuteHours}
             onChangeCommuteHours={onChangeCommuteHours}
+            now={now}
+            rainIntensity={rainIntensity}
+            rainPaused={animationsPaused}
           />
           <HourlyStrip
             hourly={weather!.hourly}
             currentIdx={currentIdx}
             onOpenLandscape={hourIso => onOpenLandscape(cityKey, hourIso ?? null)}
+            onHorizontalLock={onHorizontalLock}
+            rainIntensity={rainIntensity}
+            rainPaused={animationsPaused}
           />
           <DailyForecastList
             daily={weather!.daily}
@@ -248,6 +263,9 @@ export const CitySlide = React.memo(function CitySlide({
             dailyStartIdx={dailyIdx}
             isExpanded={showSecondWeek}
             onExpandedChange={onShowSecondWeekChange}
+            onHorizontalLock={onHorizontalLock}
+            rainIntensity={rainIntensity}
+            rainPaused={animationsPaused}
           />
           <View onLayout={handleGridLayout}>
             <DetailsGrid
@@ -258,6 +276,8 @@ export const CitySlide = React.memo(function CitySlide({
               utcOffsetSeconds={weather!.utc_offset_seconds}
               now={now}
               onBubbleLayout={handleBubbleLayout}
+              rainIntensity={rainIntensity}
+              rainPaused={animationsPaused}
             />
           </View>
         </>

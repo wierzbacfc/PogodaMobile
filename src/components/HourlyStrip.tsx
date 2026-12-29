@@ -1,8 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Animated,
   LayoutChangeEvent,
   NativeScrollEvent,
   NativeSyntheticEvent,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -20,6 +22,7 @@ import {
   getDayLabel,
   getSvgSpline,
 } from '../lib/utils';
+import { CardRainOverlay, type RainIntensity } from './CardRainOverlay';
 import { Icon } from './Icon';
 import { UniversalSvg } from './UniversalSvg';
 
@@ -27,6 +30,9 @@ interface HourlyStripProps {
   hourly: HourlyData;
   currentIdx: number;
   onOpenLandscape: (hourIso?: string) => void;
+  onHorizontalLock?: (locked: boolean) => void;
+  rainIntensity?: RainIntensity;
+  rainPaused?: boolean;
 }
 
 type StripItem =
@@ -227,11 +233,18 @@ function PrecipChart({
   );
 }
 
-export function HourlyStrip({ hourly, currentIdx, onOpenLandscape }: HourlyStripProps) {
+export const HourlyStrip = React.memo(function HourlyStrip({
+  hourly,
+  currentIdx,
+  onOpenLandscape,
+  onHorizontalLock,
+  rainIntensity = 'none',
+  rainPaused = false,
+}: HourlyStripProps) {
   const [showPrecipChart, setShowPrecipChart] = useState(false);
   const [viewportW, setViewportW] = useState(0);
   const [contentW, setContentW] = useState(0);
-  const [scrollX, setScrollX] = useState(0);
+  const [scrollXAnim] = useState(() => new Animated.Value(0));
 
   const items = useMemo<StripItem[]>(() => {
     const todayKey = getDateKeyFromHour(hourly.time[currentIdx]);
@@ -315,13 +328,23 @@ export function HourlyStrip({ hourly, currentIdx, onOpenLandscape }: HourlyStrip
 
   const indicatorWidth = contentW > viewportW && contentW > 0 ? (viewportW / contentW) * viewportW : 0;
   const maxScroll = Math.max(1, contentW - viewportW);
-  const thumbX = Math.min(viewportW - indicatorWidth, Math.max(0, (scrollX / maxScroll) * (viewportW - indicatorWidth)));
+  const maxThumbX = Math.max(0, viewportW - indicatorWidth);
+  const thumbTranslateX = useMemo(
+    () =>
+      scrollXAnim.interpolate({
+        inputRange: [0, maxScroll],
+        outputRange: [0, maxThumbX],
+        extrapolate: 'clamp',
+      }),
+    [scrollXAnim, maxScroll, maxThumbX],
+  );
 
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    setScrollX(e.nativeEvent.contentOffset.x);
+    scrollXAnim.setValue(e.nativeEvent.contentOffset.x);
   };
 
   return (
+    <View style={styles.rainShell}>
     <View style={styles.card}>
       {/* Header */}
       <View style={styles.header}>
@@ -331,7 +354,7 @@ export function HourlyStrip({ hourly, currentIdx, onOpenLandscape }: HourlyStrip
         </View>
         <View style={styles.headerRight}>
           <Text style={styles.hoursTag}>36 h</Text>
-          <Pressable onPress={() => onOpenLandscape()} style={styles.chartBtn}>
+          <Pressable onPress={() => onOpenLandscape()} style={styles.chartBtn} accessibilityRole="button" accessibilityLabel="Otwórz pełnoekranowy wykres 7-dniowy">
             <Icon name="maximize-2" size={10} color="#60a5fa" strokeWidth={2.4} />
             <Text style={styles.chartBtnText}>Wykres</Text>
           </Pressable>
@@ -339,14 +362,25 @@ export function HourlyStrip({ hourly, currentIdx, onOpenLandscape }: HourlyStrip
       </View>
 
       {/* Horizontal hour cards */}
-      <View onLayout={(e: LayoutChangeEvent) => setViewportW(Math.round(e.nativeEvent.layout.width))}>
+      <View
+        onLayout={(e: LayoutChangeEvent) => setViewportW(Math.round(e.nativeEvent.layout.width))}
+        onTouchStart={() => onHorizontalLock?.(true)}
+        onTouchEnd={() => onHorizontalLock?.(false)}
+        onTouchCancel={() => onHorizontalLock?.(false)}
+      >
         <ScrollView
           horizontal
+          nestedScrollEnabled
+          directionalLockEnabled
           showsHorizontalScrollIndicator={false}
           onScroll={onScroll}
-          scrollEventThrottle={32}
+          onScrollBeginDrag={() => onHorizontalLock?.(true)}
+          onScrollEndDrag={() => onHorizontalLock?.(false)}
+          onMomentumScrollEnd={() => onHorizontalLock?.(false)}
+          scrollEventThrottle={16}
           onContentSizeChange={w => setContentW(w)}
           contentContainerStyle={styles.listContent}
+          style={Platform.OS === 'web' ? ({ touchAction: 'pan-x pan-y' } as never) : undefined}
         >
           {items.map((item, index) => {
             if (item.type === 'separator') {
@@ -371,6 +405,7 @@ export function HourlyStrip({ hourly, currentIdx, onOpenLandscape }: HourlyStrip
                   { width: cardW, marginRight: index === items.length - 1 ? 0 : 6 },
                   item.isNow && styles.cellNow,
                 ]}
+                accessibilityRole="button"
                 accessibilityLabel={`Szczegóły pogody o ${formatTime(hourly.time[item.idx])}`}
               >
                 <Text style={[styles.hour, item.isNow && styles.hourNow]}>{item.label}</Text>
@@ -399,7 +434,9 @@ export function HourlyStrip({ hourly, currentIdx, onOpenLandscape }: HourlyStrip
       {/* Scroll indicator */}
       {indicatorWidth > 0 ? (
         <View style={styles.indicatorTrack}>
-          <View style={[styles.indicatorThumb, { width: indicatorWidth, transform: [{ translateX: thumbX }] }]} />
+          <Animated.View
+            style={[styles.indicatorThumb, { width: indicatorWidth, transform: [{ translateX: thumbTranslateX }] }]}
+          />
         </View>
       ) : null}
 
@@ -410,6 +447,7 @@ export function HourlyStrip({ hourly, currentIdx, onOpenLandscape }: HourlyStrip
             onPress={() => setShowPrecipChart(true)}
             disabled={!next12.data.length}
             style={styles.precipCollapsedBtn}
+            accessibilityRole="button"
             accessibilityState={{ expanded: false }}
           >
             <View style={styles.precipCollapsedLeft}>
@@ -438,10 +476,15 @@ export function HourlyStrip({ hourly, currentIdx, onOpenLandscape }: HourlyStrip
         )}
       </View>
     </View>
+    <CardRainOverlay intensity={rainIntensity} paused={rainPaused} seed={2} borderRadius={24} density="full" />
+    </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
+  rainShell: {
+    position: 'relative',
+  },
   card: {
     borderRadius: 24,
     borderWidth: 1,

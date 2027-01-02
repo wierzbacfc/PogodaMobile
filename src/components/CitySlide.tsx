@@ -196,7 +196,7 @@ export const CitySlide = React.memo(function CitySlide({
       overScrollMode="never"
       onScroll={handleScroll}
       onScrollBeginDrag={() => onHorizontalLock?.(false)}
-      scrollEventThrottle={16}
+      scrollEventThrottle={64}
       onLayout={handleScrollLayout}
       refreshControl={
         <RefreshControl refreshing={refreshing} tintColor="#60a5fa" colors={['#3b82f6']} onRefresh={onRefresh} progressBackgroundColor="#18181b" />
@@ -276,8 +276,6 @@ export const CitySlide = React.memo(function CitySlide({
               utcOffsetSeconds={weather!.utc_offset_seconds}
               now={now}
               onBubbleLayout={handleBubbleLayout}
-              rainIntensity={rainIntensity}
-              rainPaused={animationsPaused}
             />
           </View>
         </>

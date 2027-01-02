@@ -63,28 +63,34 @@ export function useAppUpdate() {
   const check = useCallback(async (manual: boolean) => {
     if (busyRef.current) return;
     busyRef.current = true;
-    setState(prev => ({ ...prev, phase: 'checking', error: null }));
+    if (manual) {
+      setState(prev => ({ ...prev, phase: 'checking', error: null }));
+    }
     try {
       const update = await fetchAvailableUpdate(getCurrentAppVersion());
       const now = Date.now();
       lastCheckRef.current = now;
       await saveLastUpdateCheck(now);
       if (!mountedRef.current) return;
-      setState(prev => ({
-        ...prev,
-        phase: update ? 'available' : 'upToDate',
-        currentVersion: getCurrentAppVersion(),
-        update: update ?? null,
-        progress: 0,
-        error: null,
-      }));
+      setState(prev => {
+        if (!manual && !update && prev.phase === 'idle') {
+          return prev;
+        }
+        return {
+          ...prev,
+          phase: update ? 'available' : 'upToDate',
+          currentVersion: getCurrentAppVersion(),
+          update: update ?? null,
+          progress: 0,
+          error: null,
+        };
+      });
     } catch {
       if (!mountedRef.current) return;
       setState(prev => {
         if (!manual) {
           // Background check failed (offline, GitHub hiccup): keep whatever we knew before.
-          const phase = prev.update ? 'available' : prev.phase === 'checking' ? 'idle' : prev.phase;
-          return { ...prev, phase, error: null };
+          return prev;
         }
         return {
           ...prev,
@@ -131,15 +137,19 @@ export function useAppUpdate() {
     }
   }, []);
 
-  // Silent check on launch, then whenever the app returns to the foreground after the interval.
+  // Silent check on launch (deferred so startup paints cleanly), then on foreground resume.
   useEffect(() => {
     let cancelled = false;
-    (async () => {
-      const last = await loadLastUpdateCheck();
-      if (cancelled) return;
-      lastCheckRef.current = last;
-      if (Date.now() - last > AUTO_UPDATE_CHECK_INTERVAL_MS) void check(false);
-    })();
+    let startupTimer: ReturnType<typeof setTimeout> | null = null;
+    startupTimer = setTimeout(() => {
+      startupTimer = null;
+      (async () => {
+        const last = await loadLastUpdateCheck();
+        if (cancelled) return;
+        lastCheckRef.current = last;
+        if (Date.now() - last > AUTO_UPDATE_CHECK_INTERVAL_MS) void check(false);
+      })();
+    }, 3_500);
     const sub = AppState.addEventListener('change', next => {
       if (next !== 'active') return;
       if (stateRef.current.phase === 'installerOpened' && !busyRef.current) {
@@ -153,6 +163,7 @@ export function useAppUpdate() {
     });
     return () => {
       cancelled = true;
+      if (startupTimer) clearTimeout(startupTimer);
       sub.remove();
     };
   }, [check]);

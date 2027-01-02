@@ -32,6 +32,8 @@ const {
 const {
   buildWidgetSnapshot,
   formatWidgetUpdatedLabel,
+  shouldSkipWidgetSync,
+  WIDGET_MIN_SYNC_INTERVAL_MS,
   WIDGET_STALE_AFTER_MS,
 } = require('../.test-dist/lib/widget-snapshot.js');
 
@@ -484,6 +486,43 @@ test('buildWidgetSnapshot and formatWidgetUpdatedLabel handle fresh and stale da
   );
   assert.equal(staleNextDay.isStale, true);
   assert.match(staleNextDay.text, /^stare · \d{2}\.\d{2}$/);
+});
+
+test('shouldSkipWidgetSync deduplicates unchanged snapshots within throttle window', () => {
+  const base = makeOpenMeteo(24);
+  const now = new Date('2026-06-15T10:00:00Z');
+  const weather = {
+    ...base,
+    airQuality: null,
+    meta: { fetchedAt: now.getTime(), fromCache: false, lat: 52.4, lon: 16.9 },
+  };
+  const loc = {
+    name: 'Poznań',
+    latitude: 52.4,
+    longitude: 16.9,
+    source: 'gps',
+    updatedAt: now.getTime(),
+  };
+  const snapA = buildWidgetSnapshot(loc, weather, now);
+  const first = shouldSkipWidgetSync(null, snapA, now.getTime());
+  assert.equal(first.skip, false);
+
+  const prev = { signature: first.signature, syncedAt: now.getTime() };
+  const snapSameDifferentFetch = { ...snapA, fetchedAt: now.getTime() + 60_000 };
+  assert.equal(shouldSkipWidgetSync(prev, snapSameDifferentFetch, now.getTime() + 60_000).skip, true);
+
+  const snapAfterInterval = shouldSkipWidgetSync(
+    prev,
+    snapSameDifferentFetch,
+    now.getTime() + WIDGET_MIN_SYNC_INTERVAL_MS + 1_000,
+  );
+  assert.equal(snapAfterInterval.skip, false);
+
+  const snapTempChanged = { ...snapA, currentTemp: 21 };
+  assert.equal(shouldSkipWidgetSync(prev, snapTempChanged, now.getTime() + 5_000).skip, false);
+
+  const snapCodeChanged = { ...snapA, weatherCode: 61 };
+  assert.equal(shouldSkipWidgetSync(prev, snapCodeChanged, now.getTime() + 5_000).skip, false);
 });
 
 test('compareVersions, parseSha256Checksum and extractUpdateFromRelease work accurately', () => {

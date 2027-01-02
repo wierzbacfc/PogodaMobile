@@ -16,6 +16,31 @@ import {
 import { getWeatherInfo, getWeatherKind } from './weather-codes';
 
 export const WIDGET_STALE_AFTER_MS = 3 * 3600 * 1000;
+export const WIDGET_MIN_SYNC_INTERVAL_MS = 180_000;
+
+export function buildWidgetSyncSignature(snapshot: WidgetSnapshot): string {
+  const firstHour = snapshot.hours[0];
+  return [
+    snapshot.cityName,
+    snapshot.currentTemp ?? '',
+    snapshot.weatherCode,
+    firstHour?.hourLabel ?? '',
+    firstHour?.precipMm ?? '',
+  ].join('|');
+}
+
+export function shouldSkipWidgetSync(
+  prev: { signature: string; syncedAt: number } | null,
+  snapshot: WidgetSnapshot,
+  nowMs = Date.now(),
+  minIntervalMs = WIDGET_MIN_SYNC_INTERVAL_MS,
+): { skip: boolean; signature: string } {
+  const signature = buildWidgetSyncSignature(snapshot);
+  if (prev && prev.signature === signature && nowMs - prev.syncedAt < minIntervalMs) {
+    return { skip: true, signature };
+  }
+  return { skip: false, signature };
+}
 
 export function formatWidgetUpdatedLabel(
   fetchedAt: number,

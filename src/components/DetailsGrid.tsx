@@ -12,7 +12,6 @@ import {
   getVisibilityInfo,
   uvDescription,
 } from '../lib/utils';
-import { CardRainOverlay, type RainIntensity } from './CardRainOverlay';
 import { Icon } from './Icon';
 import { UniversalSvg } from './UniversalSvg';
 
@@ -27,8 +26,6 @@ interface DetailsGridProps {
   now?: number;
   /** Called with the opened bubble's vertical span relative to the grid root. */
   onBubbleLayout?: (rect: { top: number; bottom: number }) => void;
-  rainIntensity?: RainIntensity;
-  rainPaused?: boolean;
 }
 
 const ACCENTS: Record<MetricType, { color: string; border: string; badgeBg: string }> = {
@@ -130,8 +127,6 @@ export const DetailsGrid = React.memo(function DetailsGrid({
   utcOffsetSeconds,
   now,
   onBubbleLayout,
-  rainIntensity = 'none',
-  rainPaused = false,
 }: DetailsGridProps) {
   const [selected, setSelected] = useState<MetricType | null>(null);
   const { width: windowWidth } = useWindowDimensions();
@@ -370,7 +365,6 @@ export const DetailsGrid = React.memo(function DetailsGrid({
       </View>
 
       {/* ROW 1: Sun/Moon + Visibility */}
-      <View style={styles.rowWrap}>
       <View style={styles.row}>
         <Pressable
           onPress={() => toggle('sun')}
@@ -447,12 +441,9 @@ export const DetailsGrid = React.memo(function DetailsGrid({
           />
         </Pressable>
       </View>
-      <CardRainOverlay intensity={rainIntensity} paused={rainPaused} seed={4} borderRadius={16} density="light" />
-      </View>
       {selected === 'sun' || selected === 'visibility' ? renderBubble(selected) : null}
 
       {/* ROW 2: Cloudiness + Humidity */}
-      <View style={styles.rowWrap}>
       <View style={styles.row}>
         <Pressable
           onPress={() => toggle('cloudiness')}
@@ -497,8 +488,6 @@ export const DetailsGrid = React.memo(function DetailsGrid({
           </View>
           <Bar pct={humidity} colors={['#22d3ee', '#3b82f6']} />
         </Pressable>
-      </View>
-      <CardRainOverlay intensity={rainIntensity} paused={rainPaused} seed={5} borderRadius={16} density="light" />
       </View>
       {selected === 'cloudiness' || selected === 'humidity' ? renderBubble(selected) : null}
 
@@ -573,9 +562,6 @@ export const DetailsGrid = React.memo(function DetailsGrid({
 const styles = StyleSheet.create({
   gridWrap: {
     gap: 10,
-  },
-  rowWrap: {
-    position: 'relative',
   },
   gridHeader: {
     flexDirection: 'row',

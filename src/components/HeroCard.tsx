@@ -436,7 +436,7 @@ export const HeroCard = React.memo(function HeroCard({
         />
       ) : null}
     </LinearGradient>
-    <CardRainOverlay intensity={rainIntensity} paused={rainPaused} seed={1} borderRadius={24} density="full" />
+    <CardRainOverlay intensity={rainIntensity} paused={rainPaused} seed={1} borderRadius={24} density="hero" />
     </View>
   );
 });

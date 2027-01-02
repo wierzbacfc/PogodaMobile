@@ -18,76 +18,62 @@ interface CardRainOverlayProps {
   paused?: boolean;
   seed?: number;
   borderRadius?: number;
-  density?: 'full' | 'light';
+  density?: 'hero' | 'card';
 }
 
 interface RivuletSpec {
   id: number;
   xPct: number;
   size: number;
-  cycleIdx: 0 | 1 | 2;
-  /** Phase start within [0, 0.55] so droplets stagger across the same shared driver. */
+  cycleIdx: 0 | 1;
+  /** Phase start strictly in [0.04, 0.36] so interpolations stay strictly monotonic. */
   start: number;
-  /** Slight horizontal wander (px) as the drop slips down the glass. */
   driftX: number;
-  hasSplash: boolean;
 }
 
-function buildSpecs(intensity: RainIntensity, seed: number, density: 'full' | 'light'): RivuletSpec[] {
+function buildSpecs(intensity: RainIntensity, seed: number, density: 'hero' | 'card'): RivuletSpec[] {
   const count =
     intensity === 'storm'
-      ? density === 'full'
-        ? 7
+      ? density === 'hero'
+        ? 5
         : 4
       : intensity === 'rain'
-        ? density === 'full'
-          ? 5
+        ? density === 'hero'
+          ? 4
           : 3
-        : density === 'full'
-          ? 3
-          : 2;
+        : 2;
 
   const list: RivuletSpec[] = [];
   for (let i = 0; i < count; i++) {
     const h = (i * 37 + seed * 53 + 17) % 100;
-    // Spread cleanly across [10%, 90%] so drops stay clear of the rounded corners
-    const slot = 10 + ((i + 0.5) / count) * 80;
-    const jitter = ((h % 13) - 6) * 0.8;
-    const xPct = Math.max(9, Math.min(91, slot + jitter));
-    const baseSize = intensity === 'storm' ? 6.2 : intensity === 'rain' ? 5.6 : 4.2;
+    const slot = 12 + ((i + 0.5) / count) * 76;
+    const jitter = ((h % 11) - 5) * 0.8;
+    const xPct = Math.max(10, Math.min(90, slot + jitter));
+    const baseSize = intensity === 'storm' ? 6.2 : intensity === 'rain' ? 5.6 : 4.4;
     const size = baseSize + (h % 3) * 0.8;
-    const cycleIdx = ((i + seed) % 3) as 0 | 1 | 2;
-    const start = ((i * 19 + seed * 11) % 36) / 100; // 0.00..0.35
-    const driftX = ((h % 7) - 3) * 1.4;
-    list.push({
-      id: i,
-      xPct,
-      size,
-      cycleIdx,
-      start,
-      driftX,
-      hasSplash: intensity !== 'drizzle' || i % 2 === 0,
-    });
+    const cycleIdx = ((i + seed) % 2) as 0 | 1;
+    const start = 0.04 + (((i * 19 + seed * 11) % 32) / 100); // 0.04..0.35
+    const driftX = ((h % 7) - 3) * 1.3;
+    list.push({ id: i, xPct, size, cycleIdx, start, driftX });
   }
   return list;
 }
 
 /**
- * Realistic raindrops hitting the top glass rim of a tile, splashing micro-droplets,
- * beading along the wet edge, running down the glass face with stick-slip physics,
- * and dripping off the bottom edge. Uses only 3 shared native-driver loops per card.
+ * Lightweight realistic raindrops hitting a card's top glass rim, splashing,
+ * sliding down the face with stick-slip physics, and dripping off the bottom.
+ * Uses only 2 shared native-driver loops and 3 Animated.Views per rivulet.
  */
 export const CardRainOverlay = React.memo(function CardRainOverlay({
   intensity,
   paused = false,
   seed = 1,
   borderRadius = 24,
-  density = 'full',
+  density = 'card',
 }: CardRainOverlayProps) {
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [c0] = useState(() => new Animated.Value(0));
   const [c1] = useState(() => new Animated.Value(0));
-  const [c2] = useState(() => new Animated.Value(0));
 
   const active = intensity !== 'none' && !paused;
 
@@ -95,18 +81,17 @@ export const CardRainOverlay = React.memo(function CardRainOverlay({
     if (!active) {
       c0.stopAnimation();
       c1.stopAnimation();
-      c2.stopAnimation();
       return;
     }
     const durations =
       intensity === 'storm'
-        ? [2200, 2900, 3600]
+        ? [2300, 3200]
         : intensity === 'rain'
-          ? [2900, 3800, 4700]
-          : [4600, 5900, 7200];
+          ? [3000, 4100]
+          : [4800, 6200];
 
-    const loops = [c0, c1, c2].map((val, idx) => {
-      val.setValue((idx * 0.31 + (seed % 5) * 0.13) % 1);
+    const loops = [c0, c1].map((val, idx) => {
+      val.setValue((idx * 0.37 + (seed % 5) * 0.13) % 1);
       const loop = Animated.loop(
         Animated.timing(val, {
           toValue: 1,
@@ -122,29 +107,28 @@ export const CardRainOverlay = React.memo(function CardRainOverlay({
     return () => {
       loops.forEach(l => l.stop());
     };
-  }, [active, intensity, seed, c0, c1, c2]);
+  }, [active, intensity, seed, c0, c1]);
 
   const specs = useMemo(
     () => (intensity === 'none' ? [] : buildSpecs(intensity, seed, density)),
     [intensity, seed, density],
   );
 
-  // Stationary clinging micro-beads along the upper glass rim for wet-glass realism.
   const rimBeads = useMemo(() => {
     if (intensity === 'none') return [];
-    const count = intensity === 'storm' ? 9 : intensity === 'rain' ? 7 : 5;
+    const count = intensity === 'storm' ? 5 : 4;
     return Array.from({ length: count }, (_, i) => {
       const h = (i * 41 + seed * 29 + 13) % 100;
       return {
         id: i,
-        leftPct: 8 + ((i + 0.4) / count) * 84 + ((h % 7) - 3) * 0.7,
-        top: 1 + (h % 6),
-        r: 1.8 + (h % 3) * 0.7,
+        leftPct: 10 + ((i + 0.45) / count) * 80 + ((h % 5) - 2) * 0.7,
+        top: 1 + (h % 5),
+        r: 1.9 + (h % 3) * 0.65,
       };
     });
   }, [intensity, seed]);
 
-  if (intensity === 'none') return null;
+  if (intensity === 'none' || paused) return null;
 
   const onLayout = (e: LayoutChangeEvent) => {
     const { width, height } = e.nativeEvent.layout;
@@ -153,28 +137,29 @@ export const CardRainOverlay = React.memo(function CardRainOverlay({
     }
   };
 
-  const cycles = [c0, c1, c2];
+  const cycles = [c0, c1];
   const cardH = Math.max(80, size.h);
-  const rimOpacity = intensity === 'storm' ? 0.62 : intensity === 'rain' ? 0.48 : 0.32;
+  const rimOpacity = intensity === 'storm' ? 0.6 : intensity === 'rain' ? 0.46 : 0.3;
 
   return (
     <View style={styles.overlayRoot} pointerEvents="none" onLayout={onLayout}>
-      {/* Wet specular glass highlight along the top rim */}
       <LinearGradient
         colors={[
           'rgba(186,230,253,0)',
           `rgba(186,230,253,${rimOpacity})`,
-          `rgba(224,242,254,${Math.min(0.85, rimOpacity + 0.16)})`,
+          `rgba(224,242,254,${Math.min(0.84, rimOpacity + 0.16)})`,
           `rgba(186,230,253,${rimOpacity})`,
           'rgba(186,230,253,0)',
         ]}
         locations={[0, 0.2, 0.5, 0.8, 1]}
         start={{ x: 0, y: 0.5 }}
         end={{ x: 1, y: 0.5 }}
-        style={[styles.wetTopRim, { left: Math.max(14, borderRadius * 0.7), right: Math.max(14, borderRadius * 0.7) }]}
+        style={[
+          styles.wetTopRim,
+          { left: Math.max(14, borderRadius * 0.7), right: Math.max(14, borderRadius * 0.7) },
+        ]}
       />
 
-      {/* Clinging micro-beads along the top edge */}
       {rimBeads.map(bead => (
         <View
           key={`b-${bead.id}`}
@@ -184,35 +169,30 @@ export const CardRainOverlay = React.memo(function CardRainOverlay({
               left: `${bead.leftPct}%`,
               top: bead.top,
               width: bead.r * 2,
-              height: bead.r * 1.65,
+              height: bead.r * 1.6,
               borderRadius: bead.r,
             },
           ]}
-        >
-          <View style={styles.beadGlint} />
-        </View>
+        />
       ))}
 
-      {/* Animated impacts, splashes, sliding rivulets, and bottom drips */}
-      {active && size.w > 0 && size.h > 0
+      {size.w > 0 && size.h > 0
         ? specs.map(spec => {
             const driver = cycles[spec.cycleIdx];
             const s0 = spec.start;
             const span = 1 - s0;
-            // Keyframes inside [s0, 1]
             const tImpact = s0 + span * 0.05;
             const tSplashEnd = s0 + span * 0.17;
             const tCling = s0 + span * 0.24;
             const tSlip1 = s0 + span * 0.48;
             const tPause = s0 + span * 0.58;
             const tEdge = s0 + span * 0.86;
-            const tDripEnd = s0 + span * 0.99;
+            const tDripEnd = s0 + span * 0.985;
 
             const leftPx = (spec.xPct / 100) * size.w;
             const dropW = spec.size;
             const dropH = spec.size * 1.48;
 
-            // Stick-slip slide down the glass face, then gravity drip off the bottom edge
             const dropY = driver.interpolate({
               inputRange: [0, s0, tImpact, tCling, tSlip1, tPause, tEdge, tDripEnd, 1],
               outputRange: [
@@ -235,7 +215,7 @@ export const CardRainOverlay = React.memo(function CardRainOverlay({
             });
             const dropOpacity = driver.interpolate({
               inputRange: [0, s0, tImpact, tCling, tEdge, tDripEnd, 1],
-              outputRange: [0, 0, 0.72, 0.92, 0.88, 0, 0],
+              outputRange: [0, 0, 0.74, 0.92, 0.88, 0, 0],
               extrapolate: 'clamp',
             });
             const dropScaleX = driver.interpolate({
@@ -249,10 +229,9 @@ export const CardRainOverlay = React.memo(function CardRainOverlay({
               extrapolate: 'clamp',
             });
 
-            // Wet streak trailing behind the sliding droplet
             const trailOpacity = driver.interpolate({
               inputRange: [0, s0, tCling, tSlip1, tEdge, tDripEnd, 1],
-              outputRange: [0, 0, 0.14, 0.32, 0.24, 0, 0],
+              outputRange: [0, 0, 0.14, 0.3, 0.22, 0, 0],
               extrapolate: 'clamp',
             });
             const trailScaleY = driver.interpolate({
@@ -261,94 +240,30 @@ export const CardRainOverlay = React.memo(function CardRainOverlay({
               extrapolate: 'clamp',
             });
 
-            // Top-edge impact splash crown (left & right micro-droplets + flat ripple)
             const splashOpacity = driver.interpolate({
               inputRange: [0, s0, tImpact, tSplashEnd, 1],
-              outputRange: [0, 0, 0.95, 0, 0],
+              outputRange: [0, 0, 0.92, 0, 0],
               extrapolate: 'clamp',
             });
             const splashScale = driver.interpolate({
               inputRange: [0, s0, tImpact, tSplashEnd, 1],
-              outputRange: [0.3, 0.3, 1.0, 2.2, 2.2],
-              extrapolate: 'clamp',
-            });
-            const splashL_X = driver.interpolate({
-              inputRange: [0, s0, tImpact, tSplashEnd, 1],
-              outputRange: [0, 0, -3, -9, -9],
-              extrapolate: 'clamp',
-            });
-            const splashR_X = driver.interpolate({
-              inputRange: [0, s0, tImpact, tSplashEnd, 1],
-              outputRange: [0, 0, 3, 9, 9],
-              extrapolate: 'clamp',
-            });
-            const splashArcY = driver.interpolate({
-              inputRange: [0, s0, tImpact, (tImpact + tSplashEnd) / 2, tSplashEnd, 1],
-              outputRange: [0, 0, -2, -8, -1, -1],
-              extrapolate: 'clamp',
-            });
-
-            // Incoming impact streak hitting the top rim right before splash
-            const streakY = driver.interpolate({
-              inputRange: [0, Math.max(0, s0 - 0.02), s0, tImpact, 1],
-              outputRange: [-24, -24, -18, 2, 2],
-              extrapolate: 'clamp',
-            });
-            const streakOp = driver.interpolate({
-              inputRange: [0, Math.max(0, s0 - 0.02), s0, tImpact, tImpact + 0.02, 1],
-              outputRange: [0, 0, 0.8, 0.9, 0, 0],
+              outputRange: [0.3, 0.3, 1.0, 2.15, 2.15],
               extrapolate: 'clamp',
             });
 
             return (
               <React.Fragment key={spec.id}>
-                {/* Incoming raindrop hitting the top rim */}
-                {spec.hasSplash ? (
-                  <>
-                    <Animated.View
-                      style={[
-                        styles.incomingStreak,
-                        {
-                          left: leftPx,
-                          opacity: streakOp,
-                          transform: [{ translateY: streakY }, { rotate: intensity === 'storm' ? '12deg' : '8deg' }],
-                        },
-                      ]}
-                    />
-                    <Animated.View
-                      style={[
-                        styles.splashRing,
-                        {
-                          left: leftPx - 5,
-                          opacity: splashOpacity,
-                          transform: [{ scaleX: splashScale }, { scaleY: 0.45 }],
-                        },
-                      ]}
-                    />
-                    <Animated.View
-                      style={[
-                        styles.splashBead,
-                        {
-                          left: leftPx - 1,
-                          opacity: splashOpacity,
-                          transform: [{ translateX: splashL_X }, { translateY: splashArcY }],
-                        },
-                      ]}
-                    />
-                    <Animated.View
-                      style={[
-                        styles.splashBead,
-                        {
-                          left: leftPx - 1,
-                          opacity: splashOpacity,
-                          transform: [{ translateX: splashR_X }, { translateY: splashArcY }],
-                        },
-                      ]}
-                    />
-                  </>
-                ) : null}
+                <Animated.View
+                  style={[
+                    styles.splashRing,
+                    {
+                      left: leftPx - 5,
+                      opacity: splashOpacity,
+                      transform: [{ scaleX: splashScale }, { scaleY: 0.48 }],
+                    },
+                  ]}
+                />
 
-                {/* Subtle wet glass trail behind sliding drop */}
                 <Animated.View
                   style={[
                     styles.wetTrail,
@@ -361,9 +276,7 @@ export const CardRainOverlay = React.memo(function CardRainOverlay({
                   ]}
                 />
 
-                {/* Glossy 3D water droplet sliding down the tile and dripping off the bottom */}
                 <Animated.View
-                  renderToHardwareTextureAndroid
                   style={[
                     styles.droplet,
                     {
@@ -410,27 +323,9 @@ const styles = StyleSheet.create({
   },
   rimBead: {
     position: 'absolute',
-    backgroundColor: 'rgba(125,211,252,0.18)',
+    backgroundColor: 'rgba(186,230,253,0.28)',
     borderWidth: 0.6,
-    borderColor: 'rgba(224,242,254,0.36)',
-    overflow: 'hidden',
-  },
-  beadGlint: {
-    position: 'absolute',
-    top: 0.5,
-    left: 0.8,
-    width: 1.2,
-    height: 1.1,
-    borderRadius: 1,
-    backgroundColor: 'rgba(255,255,255,0.78)',
-  },
-  incomingStreak: {
-    position: 'absolute',
-    top: 0,
-    width: 1.3,
-    height: 16,
-    borderRadius: 1,
-    backgroundColor: 'rgba(207,250,254,0.72)',
+    borderColor: 'rgba(224,242,254,0.48)',
   },
   splashRing: {
     position: 'absolute',
@@ -439,32 +334,23 @@ const styles = StyleSheet.create({
     height: 10,
     borderRadius: 5,
     borderWidth: 1,
-    borderColor: 'rgba(224,242,254,0.62)',
-    backgroundColor: 'rgba(186,230,253,0.14)',
-  },
-  splashBead: {
-    position: 'absolute',
-    top: -1,
-    width: 2.2,
-    height: 2.2,
-    borderRadius: 1.1,
-    backgroundColor: 'rgba(236,254,255,0.82)',
+    borderColor: 'rgba(224,242,254,0.68)',
+    backgroundColor: 'rgba(186,230,253,0.16)',
   },
   wetTrail: {
     position: 'absolute',
     top: 0,
     width: 1.4,
     borderRadius: 1,
-    backgroundColor: 'rgba(186,230,253,0.16)',
+    backgroundColor: 'rgba(186,230,253,0.18)',
   },
   droplet: {
     position: 'absolute',
     top: 0,
-    backgroundColor: 'rgba(125,211,252,0.20)',
-    borderWidth: 0.7,
-    borderColor: 'rgba(224,242,254,0.46)',
+    backgroundColor: 'rgba(125,211,252,0.22)',
+    borderWidth: 0.75,
+    borderColor: 'rgba(224,242,254,0.52)',
     overflow: 'hidden',
-    boxShadow: '0px 2px 3px rgba(0, 0, 0, 0.32)',
   },
   dropletHighlight: {
     position: 'absolute',
@@ -473,7 +359,7 @@ const styles = StyleSheet.create({
     width: 1.5,
     height: 2.2,
     borderRadius: 1.2,
-    backgroundColor: 'rgba(255,255,255,0.84)',
+    backgroundColor: 'rgba(255,255,255,0.88)',
   },
   dropletBottomRefraction: {
     position: 'absolute',
@@ -482,6 +368,6 @@ const styles = StyleSheet.create({
     width: 2.2,
     height: 1.4,
     borderRadius: 1,
-    backgroundColor: 'rgba(186,230,253,0.48)',
+    backgroundColor: 'rgba(186,230,253,0.52)',
   },
 });

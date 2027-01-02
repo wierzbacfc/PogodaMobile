@@ -4,16 +4,17 @@ import type { WidgetTaskHandlerProps } from 'react-native-android-widget';
 import { requestWidgetUpdate } from 'react-native-android-widget';
 import type { WidgetSnapshot } from '../lib/types';
 import { refreshWidgetSnapshotFromGps } from '../lib/widget-data';
-import { PogodaWidget1x1 } from './PogodaWidget1x1';
-import { PogodaWidget4x2 } from './PogodaWidget4x2';
+import { shouldSkipWidgetSync } from '../lib/widget-snapshot';
 
 export const WIDGET_1X1_NAME = 'PogodaLiveIcon';
 export const WIDGET_4X2_NAME = 'PogodaChart';
 
-function renderWidgetByName(name: string, snapshot: WidgetSnapshot, width?: number, height?: number) {
+async function renderWidgetByName(name: string, snapshot: WidgetSnapshot, width?: number, height?: number) {
   if (name === WIDGET_1X1_NAME) {
+    const { PogodaWidget1x1 } = await import('./PogodaWidget1x1');
     return <PogodaWidget1x1 snapshot={snapshot} width={width} height={height} />;
   }
+  const { PogodaWidget4x2 } = await import('./PogodaWidget4x2');
   return <PogodaWidget4x2 snapshot={snapshot} width={width} height={height} />;
 }
 
@@ -25,13 +26,14 @@ export async function widgetTaskHandler(props: WidgetTaskHandlerProps) {
   }
 
   const snapshot = await refreshWidgetSnapshotFromGps();
-  renderWidget(renderWidgetByName(widgetInfo.widgetName, snapshot, widgetInfo.width, widgetInfo.height));
+  const element = await renderWidgetByName(widgetInfo.widgetName, snapshot, widgetInfo.width, widgetInfo.height);
+  renderWidget(element);
 }
 
 const WIDGET_UPDATE_TIMEOUT_MS = 5_000;
-const BETWEEN_WIDGETS_DELAY_MS = 250;
+const BETWEEN_WIDGETS_DELAY_MS = 1_500;
 
-let lastSyncedSignature = '';
+let lastSyncState: { signature: string; syncedAt: number } | null = null;
 let syncChain: Promise<void> = Promise.resolve();
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | void> {
@@ -54,34 +56,70 @@ function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+function waitForIdleUi(): Promise<void> {
+  return new Promise(resolve => {
+    let settled = false;
+    let raf1: number | null = null;
+    let raf2: number | null = null;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(guard);
+      if (raf1 !== null) cancelAnimationFrame(raf1);
+      if (raf2 !== null) cancelAnimationFrame(raf2);
+      resolve();
+    };
+    const guard = setTimeout(finish, 2_000);
+    raf1 = requestAnimationFrame(() => {
+      raf1 = null;
+      raf2 = requestAnimationFrame(() => {
+        raf2 = null;
+        finish();
+      });
+    });
+  });
+}
+
 /**
- * Called by the app after GPS weather refreshes. Runs sequentially and with a strict timeout
- * so heavy 3D-icon SVG serialization never stalls the UI thread or blocks pull-to-refresh.
+ * Called by the app after fresh GPS weather refreshes. Lazy-loads the 606 KB 3D icon bundle
+ * only when updating widgets, deduplicates unchanged visual snapshots, and runs sequentially
+ * after interactions settle so the UI thread never stalls.
  */
 export function syncAndroidWidgets(snapshot: WidgetSnapshot): Promise<void> {
   if (Platform.OS !== 'android') return Promise.resolve();
-  const signature = `${snapshot.cityName}|${snapshot.fetchedAt}|${snapshot.currentTemp ?? ''}|${snapshot.weatherCode}`;
-  if (signature === lastSyncedSignature) return syncChain;
-  lastSyncedSignature = signature;
+  const nowMs = Date.now();
+  const decision = shouldSkipWidgetSync(lastSyncState, snapshot, nowMs);
+  if (decision.skip) return syncChain;
+  lastSyncState = { signature: decision.signature, syncedAt: nowMs };
 
   const task = syncChain.then(async () => {
     try {
+      await waitForIdleUi();
+      let rendered1x1 = true;
       await withTimeout(
         requestWidgetUpdate({
           widgetName: WIDGET_1X1_NAME,
-          renderWidget: (info) => (
-            <PogodaWidget1x1 snapshot={snapshot} width={info.width} height={info.height} />
-          ),
+          widgetNotFound: () => {
+            rendered1x1 = false;
+          },
+          renderWidget: async (info) => {
+            const { PogodaWidget1x1 } = await import('./PogodaWidget1x1');
+            return <PogodaWidget1x1 snapshot={snapshot} width={info.width} height={info.height} />;
+          },
         }),
         WIDGET_UPDATE_TIMEOUT_MS,
       );
-      await sleep(BETWEEN_WIDGETS_DELAY_MS);
+      if (rendered1x1) {
+        await sleep(BETWEEN_WIDGETS_DELAY_MS);
+        await waitForIdleUi();
+      }
       await withTimeout(
         requestWidgetUpdate({
           widgetName: WIDGET_4X2_NAME,
-          renderWidget: (info) => (
-            <PogodaWidget4x2 snapshot={snapshot} width={info.width} height={info.height} />
-          ),
+          renderWidget: async (info) => {
+            const { PogodaWidget4x2 } = await import('./PogodaWidget4x2');
+            return <PogodaWidget4x2 snapshot={snapshot} width={info.width} height={info.height} />;
+          },
         }),
         WIDGET_UPDATE_TIMEOUT_MS,
       );

@@ -58,12 +58,30 @@ import { LandscapeChartScreen } from './LandscapeChartScreen';
 const CACHE_TTL = 600_000; // 10 minutes, same as the PWA
 const FOREGROUND_REFRESH_AFTER = 300_000; // 5 minutes
 const BACKGROUND_REFRESH_GAP_MS = 350; // pause between quiet city updates so UI stays responsive
-const CHART_PRIME_DELAY_MS = 2000; // rebuild the hidden chart only after gestures and refreshes settle
-const WIDGET_SYNC_DEFER_MS = 900; // defer heavy widget SVG serialization off the refresh critical path
-const PRELOAD_IDLE_MS = 350; // pre-mount neighboring city slides while the pager is idle
+const WIDGET_SYNC_DEFER_MS = 4500; // defer widget SVG serialization off startup and refresh paths
+const NEIGHBOR_MOUNT_DELAY_MS = 650; // mount +/-1 neighboring slides only after the active frame settles
+const GPS_START_DELAY_MS = 250; // let initial cached frame paint before invoking native GPS
 const GPS_TIMEOUT_MS = 10_000; // prevent getCurrentPositionAsync from hanging indoors
 const GPS_LAST_KNOWN_MAX_AGE_MS = 300_000; // 5 minutes
 const INNER_LOCK_FAILSAFE_MS = 4_000; // never leave horizontal pager stuck locked
+
+function scheduleAfterIdle(callback: () => void): () => void {
+  let cancelled = false;
+  let raf1: number | null = null;
+  let raf2: number | null = null;
+  raf1 = requestAnimationFrame(() => {
+    raf1 = null;
+    raf2 = requestAnimationFrame(() => {
+      raf2 = null;
+      if (!cancelled) callback();
+    });
+  });
+  return () => {
+    cancelled = true;
+    if (raf1 !== null) cancelAnimationFrame(raf1);
+    if (raf2 !== null) cancelAnimationFrame(raf2);
+  };
+}
 
 class GpsTimeoutError extends Error {
   constructor() {
@@ -116,6 +134,10 @@ export function HomeScreen() {
   const [ready, setReady] = useState(false);
 
   const [states, setStates] = useState<Record<string, CityState>>({});
+  const statesRef = useRef<Record<string, CityState>>({});
+  useEffect(() => {
+    statesRef.current = states;
+  }, [states]);
   const [gpsBusy, setGpsBusy] = useState(false);
   const [pullRefreshing, setPullRefreshing] = useState(false);
   const [cachedCount, setCachedCount] = useState(0);
@@ -209,17 +231,43 @@ export function HomeScreen() {
   }, []);
 
   const widgetSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const scheduleWidgetSync = useCallback((loc: SavedLocation, weather: WeatherResult) => {
+  const pendingWidgetSyncRef = useRef<{ loc: SavedLocation; weather: WeatherResult } | null>(null);
+
+  const flushPendingWidgetSync = useCallback(() => {
     if (Platform.OS !== 'android') return;
-    if (widgetSyncTimerRef.current) clearTimeout(widgetSyncTimerRef.current);
-    widgetSyncTimerRef.current = setTimeout(() => {
+    if (widgetSyncTimerRef.current) {
+      clearTimeout(widgetSyncTimerRef.current);
       widgetSyncTimerRef.current = null;
-      requestAnimationFrame(() => {
-        const snap = buildWidgetSnapshot(loc, weather);
-        void saveWidgetSnapshot(snap).then(() => syncAndroidWidgets(snap));
-      });
-    }, WIDGET_SYNC_DEFER_MS);
+    }
+    const pending = pendingWidgetSyncRef.current;
+    if (!pending) return;
+    pendingWidgetSyncRef.current = null;
+    const snap = buildWidgetSnapshot(pending.loc, pending.weather);
+    void saveWidgetSnapshot(snap).then(() => syncAndroidWidgets(snap));
   }, []);
+
+  const scheduleWidgetSync = useCallback(
+    (loc: SavedLocation, weather: WeatherResult, delayMs = WIDGET_SYNC_DEFER_MS) => {
+      if (Platform.OS !== 'android') return;
+      pendingWidgetSyncRef.current = { loc, weather };
+      const armTimer = (waitMs: number) => {
+        if (widgetSyncTimerRef.current) clearTimeout(widgetSyncTimerRef.current);
+        widgetSyncTimerRef.current = setTimeout(() => {
+          widgetSyncTimerRef.current = null;
+          if (pagerDraggingRef.current) {
+            armTimer(1_500);
+            return;
+          }
+          scheduleAfterIdle(() => {
+            flushPendingWidgetSync();
+          });
+        }, waitMs);
+      };
+      armTimer(delayMs);
+    },
+    [flushPendingWidgetSync],
+  );
+
   useEffect(() => () => {
     if (widgetSyncTimerRef.current) clearTimeout(widgetSyncTimerRef.current);
   }, []);
@@ -231,6 +279,17 @@ export function HomeScreen() {
       const requestKey = `${key}|${coordKey}`;
       const running = inflight.current.get(requestKey);
       if (running) return running;
+
+      if (!force) {
+        const inMem = statesRef.current[key]?.weather;
+        if (
+          inMem &&
+          gpsDistance(loc.latitude, loc.longitude, inMem.meta.lat, inMem.meta.lon) < 5 &&
+          Date.now() - inMem.meta.fetchedAt < CACHE_TTL
+        ) {
+          return Promise.resolve('cached');
+        }
+      }
 
       const pushWidgetsDeferred = (weather: WeatherResult) => {
         if (key !== 'gps') return; // widgets follow the last GPS location only
@@ -247,7 +306,6 @@ export function HomeScreen() {
           patchCity(key, { weather: undefined, loading: true, failed: false });
         }
         if (cached && isFresh && !force) {
-          pushWidgetsDeferred(cached);
           return 'cached';
         }
         try {
@@ -290,17 +348,29 @@ export function HomeScreen() {
     [fetchForCity],
   );
 
-  /** Puts cached weather on screen for a city without touching the network. */
-  const hydrateCityFromCache = useCallback(async (loc: SavedLocation) => {
-    const key = cityKey(loc);
-    const coordKey = makeLocationKey(loc.latitude, loc.longitude);
-    const cached = await loadCachedWeather(coordKey);
-    if (!cached) return;
+  /** Puts cached weather on screen for all cities in a single state update. */
+  const hydrateCitiesFromCache = useCallback(async (cities: SavedLocation[]) => {
+    const entries = await Promise.all(
+      cities.map(async loc => {
+        const key = cityKey(loc);
+        const coordKey = makeLocationKey(loc.latitude, loc.longitude);
+        const cached = await loadCachedWeather(coordKey);
+        return cached ? { key, cached } : null;
+      }),
+    );
+    const valid = entries.filter((e): e is { key: string; cached: WeatherResult } => e !== null);
+    if (!valid.length) return;
     setStates(prev => {
-      const cur = prev[key];
-      if (cur?.weather && cur.weather.meta.fetchedAt >= cached.meta.fetchedAt) return prev;
-      const base: CityState = cur ?? { loading: false, failed: false };
-      return { ...prev, [key]: { ...base, weather: cached, failed: false } };
+      let changed = false;
+      const next = { ...prev };
+      for (const { key, cached } of valid) {
+        const cur = next[key];
+        if (cur?.weather && cur.weather.meta.fetchedAt >= cached.meta.fetchedAt) continue;
+        const base: CityState = cur ?? { loading: false, failed: false };
+        next[key] = { ...base, weather: cached, failed: false };
+        changed = true;
+      }
+      return changed ? next : prev;
     });
   }, []);
 
@@ -442,6 +512,9 @@ export function HomeScreen() {
   useEffect(() => {
     if (startedRef.current) return;
     startedRef.current = true;
+    let cancelled = false;
+    let gpsTimer: ReturnType<typeof setTimeout> | null = null;
+    let cancelIdle: (() => void) | null = null;
     (async () => {
       const [storedGps, storedCities, storedCommute, lastActive, storedSecondWeek] = await Promise.all([
         loadLastGpsLocation(),
@@ -450,6 +523,7 @@ export function HomeScreen() {
         loadLastActiveCity(),
         loadShowSecondWeek(),
       ]);
+      if (cancelled) return;
       setGpsLocation(storedGps);
       setSavedCities(storedCities);
       setCommuteHours(storedCommute);
@@ -458,8 +532,18 @@ export function HomeScreen() {
       const idx = lastActive ? list.findIndex(c => cityKey(c) === lastActive) : -1;
       setActiveIndex(idx >= 0 ? idx : 0);
       setReady(true);
-      refreshGpsLocation();
+      gpsTimer = setTimeout(() => {
+        gpsTimer = null;
+        cancelIdle = scheduleAfterIdle(() => {
+          if (!cancelled) void refreshGpsLocation();
+        });
+      }, GPS_START_DELAY_MS);
     })();
+    return () => {
+      cancelled = true;
+      if (gpsTimer) clearTimeout(gpsTimer);
+      cancelIdle?.();
+    };
   }, [refreshGpsLocation]);
 
   // Minute clock + AppState + Reduce Motion tracking for active cards & animations.
@@ -486,7 +570,7 @@ export function HomeScreen() {
     };
   }, []);
 
-  // Show cached weather for every city straight away, then refresh stale cities
+  // Show cached weather for every city in one batch, then refresh stale cities
   // quietly in the background (active city first) so swiping sideways stays smooth.
   // Round coordinates via makeLocationKey so minor GPS jitter never restarts all refreshes.
   const citiesSignature = allCities
@@ -494,8 +578,14 @@ export function HomeScreen() {
     .join('|');
   useEffect(() => {
     if (!ready) return;
-    void Promise.all(allCities.map(c => hydrateCityFromCache(c)));
-    scheduleBackgroundRefresh(allCities);
+    let cancelled = false;
+    (async () => {
+      await hydrateCitiesFromCache(allCities);
+      if (!cancelled) scheduleBackgroundRefresh(allCities);
+    })();
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, citiesSignature]);
 
@@ -510,16 +600,18 @@ export function HomeScreen() {
     }
   }, [activeKey]);
 
-  // Refresh when the app returns to the foreground after a while.
+  // Refresh when the app returns to the foreground after a while; flush pending widget sync on background.
   useEffect(() => {
     if (!ready) return;
     const sub = AppState.addEventListener('change', state => {
-      if (state === 'active' && Date.now() - lastRefreshRef.current > FOREGROUND_REFRESH_AFTER) {
+      if (state !== 'active') {
+        flushPendingWidgetSync();
+      } else if (Date.now() - lastRefreshRef.current > FOREGROUND_REFRESH_AFTER) {
         scheduleBackgroundRefresh(allCities);
       }
     });
     return () => sub.remove();
-  }, [ready, allCities, scheduleBackgroundRefresh]);
+  }, [ready, allCities, scheduleBackgroundRefresh, flushPendingWidgetSync]);
 
   // Remember the last open city.
   useEffect(() => {
@@ -596,7 +688,8 @@ export function HomeScreen() {
     [prepareChart],
   );
 
-  const { landscape: tiltLandscape, rotation: tiltRotation } = useLandscapeTilt(handleTiltChange);
+  const tiltEnabled = appActive && !radarOpen && !solarOpen && !cityModalOpen && !settingsOpen;
+  const { landscape: tiltLandscape, rotation: tiltRotation } = useLandscapeTilt(handleTiltChange, tiltEnabled);
   useEffect(() => {
     tiltRotationRef.current = tiltRotation;
     tiltLandscapeRef.current = tiltLandscape;
@@ -607,38 +700,6 @@ export function HomeScreen() {
     if (!chartVisible || !activeWeather) return;
     prepareChart(activeKey, activeLocation, activeWeather);
   }, [chartVisible, activeKey, activeLocation, activeWeather, prepareChart]);
-
-  // Pre-build the chart for the open city only while the pager and refreshes are idle,
-  // so swiping or updating weather never stalls on the heavy 168-hour SVG chart.
-  useEffect(() => {
-    if (!activeWeather || chart.hour !== undefined || pullRefreshing || anyLoading) return;
-    const current = preparedChartRef.current;
-    if (current && current.key === activeKey && current.location === activeLocation && current.weather === activeWeather) {
-      return;
-    }
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    let rafId: number | null = null;
-    const run = () => {
-      if (cancelled) return;
-      if (pagerDraggingRef.current) {
-        timer = setTimeout(run, 350);
-        return;
-      }
-      rafId = requestAnimationFrame(() => {
-        rafId = null;
-        if (!cancelled && !pagerDraggingRef.current) {
-          prepareChart(activeKey, activeLocation, activeWeather);
-        }
-      });
-    };
-    timer = setTimeout(run, CHART_PRIME_DELAY_MS);
-    return () => {
-      cancelled = true;
-      if (timer) clearTimeout(timer);
-      if (rafId !== null) cancelAnimationFrame(rafId);
-    };
-  }, [activeWeather, activeKey, activeLocation, chart.hour, pullRefreshing, anyLoading, prepareChart]);
 
   useEffect(() => {
     if (chartVisible) {
@@ -660,6 +721,8 @@ export function HomeScreen() {
       useNativeDriver: true,
     }).start(({ finished }) => {
       if (finished) {
+        preparedChartRef.current = null;
+        setPreparedChart(null);
         setChart(prev => (prev.hour === undefined ? { ...prev, mounted: false } : prev));
       }
     });
@@ -745,45 +808,54 @@ export function HomeScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pager.w, allCities.length]);
 
-  // Keep neighboring slides pre-mounted while the pager is idle so the next swipe
-  // never has to build a city's whole forecast tree mid-gesture. Visited cities
-  // stay mounted, avoiding a heavy remount when the user swipes back.
-  const [preloadedKeys, setPreloadedKeys] = useState<Set<string>>(() => new Set());
+  // Mount only the active slide on first paint; once interactions settle, keep +/-1
+  // neighboring slides around neighborCenter mounted so swipes never mount mid-gesture.
+  const [neighborsReady, setNeighborsReady] = useState(false);
+  const [neighborCenter, setNeighborCenter] = useState(safeIndex);
   useEffect(() => {
+    if (!ready || neighborsReady) return;
     let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const addWindow = () => {
-      setPreloadedKeys(prev => {
-        let changed = false;
-        const next = new Set(prev);
-        const lo = Math.max(0, safeIndex - 2);
-        const hi = Math.min(allCities.length - 1, safeIndex + 2);
-        for (let i = lo; i <= hi; i++) {
-          const key = cityKey(allCities[i]);
-          if (!next.has(key)) {
-            next.add(key);
-            changed = true;
-          }
+    let cancelIdle: (() => void) | null = null;
+    const timer = setTimeout(() => {
+      cancelIdle = scheduleAfterIdle(() => {
+        if (!cancelled) {
+          setNeighborCenter(activeIndexRef.current);
+          setNeighborsReady(true);
         }
-        return changed ? next : prev;
       });
+    }, NEIGHBOR_MOUNT_DELAY_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      cancelIdle?.();
     };
-    const run = (delay: number) => {
+  }, [ready, neighborsReady]);
+
+  useEffect(() => {
+    if (!neighborsReady || neighborCenter === safeIndex) return;
+    let cancelled = false;
+    let cancelIdle: (() => void) | null = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const arm = (delayMs: number) => {
       timer = setTimeout(() => {
+        timer = null;
         if (cancelled) return;
         if (pagerDraggingRef.current) {
-          run(250);
+          arm(180);
           return;
         }
-        addWindow();
-      }, delay);
+        cancelIdle = scheduleAfterIdle(() => {
+          if (!cancelled && !pagerDraggingRef.current) setNeighborCenter(safeIndex);
+        });
+      }, delayMs);
     };
-    run(ready ? PRELOAD_IDLE_MS : 0);
+    arm(220);
     return () => {
       cancelled = true;
       if (timer) clearTimeout(timer);
+      cancelIdle?.();
     };
-  }, [safeIndex, ready, allCities]);
+  }, [neighborsReady, neighborCenter, safeIndex]);
 
   const markPagerBusy = useCallback(() => {
     pagerDraggingRef.current = true;
@@ -937,7 +1009,11 @@ export function HomeScreen() {
   // ---------- Render ----------
   return (
     <>
-      <WeatherBackground weatherCode={weatherCode} isDay={isDay} paused={radarOpen || chartVisible}>
+      <WeatherBackground
+        weatherCode={weatherCode}
+        isDay={isDay}
+        paused={radarOpen || chartVisible || solarOpen || !appActive || reducedMotion}
+      >
       <SafeAreaView style={styles.safe}>
         {appUpdate.phase === 'available' && appUpdate.update ? (
           <Pressable
@@ -975,9 +1051,8 @@ export function HomeScreen() {
               {allCities.map((city, index) => {
                 const key = cityKey(city);
                 const isActive = index === safeIndex;
-                const near = Math.abs(index - safeIndex) <= 1;
-                const keepMounted = near || preloadedKeys.has(key);
-                const slideRainPaused = radarOpen || chartVisible || !isActive || !appActive || reducedMotion;
+                const keepMounted = isActive || (neighborsReady && Math.abs(index - neighborCenter) <= 1);
+                const slideRainPaused = radarOpen || chartVisible || solarOpen || !isActive || !appActive || reducedMotion;
                 return (
                   <View key={`${key}-${index}`} style={{ width: pager.w, height: pager.h }}>
                     {keepMounted ? (
@@ -1021,39 +1096,43 @@ export function HomeScreen() {
 
         <Toast toasts={toasts} onDismiss={dismissToast} />
 
-        <CityModal
-          visible={cityModalOpen}
-          onClose={() => setCityModalOpen(false)}
-          cities={allCities}
-          weatherMap={weatherMap}
-          statusMap={statusMap}
-          activeIndex={safeIndex}
-          gpsBusy={gpsBusy}
-          onSelectIndex={selectCityIndex}
-          onDeleteCity={handleDeleteCity}
-          onAddCity={handleAddCity}
-          onRetryGps={() => void retryGps('Odświeżam pozycję GPS...')}
-          onOpenSettings={() => setSettingsOpen(true)}
-          toasts={toasts}
-          onDismissToast={dismissToast}
-        />
+        {cityModalOpen ? (
+          <CityModal
+            visible
+            onClose={() => setCityModalOpen(false)}
+            cities={allCities}
+            weatherMap={weatherMap}
+            statusMap={statusMap}
+            activeIndex={safeIndex}
+            gpsBusy={gpsBusy}
+            onSelectIndex={selectCityIndex}
+            onDeleteCity={handleDeleteCity}
+            onAddCity={handleAddCity}
+            onRetryGps={() => void retryGps('Odświeżam pozycję GPS...')}
+            onOpenSettings={() => setSettingsOpen(true)}
+            toasts={toasts}
+            onDismissToast={dismissToast}
+          />
+        ) : null}
 
-        <SettingsModal
-          visible={settingsOpen}
-          onClose={() => setSettingsOpen(false)}
-          onRefreshAll={() => void refreshAllWithToast(allCities)}
-          onRetryGps={() => void retryGps('Wyszukuję pozycję GPS...')}
-          onClearCache={() => void handleClearCache()}
-          weatherLoading={anyLoading}
-          citiesCount={allCities.length}
-          savedForecastCount={cachedCount}
-          toasts={toasts}
-          onDismissToast={dismissToast}
-          appUpdate={appUpdate}
-          canInstallUpdate={canInstallUpdate}
-          onCheckUpdate={checkUpdate}
-          onInstallUpdate={installUpdate}
-        />
+        {settingsOpen ? (
+          <SettingsModal
+            visible
+            onClose={() => setSettingsOpen(false)}
+            onRefreshAll={() => void refreshAllWithToast(allCities)}
+            onRetryGps={() => void retryGps('Wyszukuję pozycję GPS...')}
+            onClearCache={() => void handleClearCache()}
+            weatherLoading={anyLoading}
+            citiesCount={allCities.length}
+            savedForecastCount={cachedCount}
+            toasts={toasts}
+            onDismissToast={dismissToast}
+            appUpdate={appUpdate}
+            canInstallUpdate={canInstallUpdate}
+            onCheckUpdate={checkUpdate}
+            onInstallUpdate={installUpdate}
+          />
+        ) : null}
 
         {radarOpen ? (
           <RadarModal
@@ -1077,7 +1156,7 @@ export function HomeScreen() {
         ) : null}
       </SafeAreaView>
     </WeatherBackground>
-      {preparedChart ? (
+      {chart.mounted && preparedChart ? (
         <Animated.View
           style={[
             styles.chartOverlay,

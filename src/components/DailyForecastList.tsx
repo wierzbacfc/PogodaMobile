@@ -27,37 +27,53 @@ interface DailyForecastListProps {
   rainPaused?: boolean;
 }
 
+const ringSvgCache = new Map<string, string>();
 function buildRingSvg(prob: number | null): string {
-  const stroke = (prob ?? 0) >= 60 ? '#22d3ee' : '#38bdf8';
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36">
+  const key = prob === null ? 'null' : String(Math.round(Math.max(0, Math.min(100, prob))));
+  const hit = ringSvgCache.get(key);
+  if (hit) return hit;
+  const clamped = prob === null ? null : Math.round(Math.max(0, Math.min(100, prob)));
+  const stroke = (clamped ?? 0) >= 60 ? '#22d3ee' : '#38bdf8';
+  const xml = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36">
     <circle cx="18" cy="18" r="15.9155" fill="none" stroke="rgba(255,255,255,0.15)" stroke-width="3" />
     ${
-      prob !== null
-        ? `<circle cx="18" cy="18" r="15.9155" fill="none" stroke="${stroke}" stroke-width="3.2" stroke-dasharray="${Math.max(0, Math.min(100, prob))}, 100" stroke-linecap="round" transform="rotate(-90 18 18)" />`
+      clamped !== null
+        ? `<circle cx="18" cy="18" r="15.9155" fill="none" stroke="${stroke}" stroke-width="3.2" stroke-dasharray="${clamped}, 100" stroke-linecap="round" transform="rotate(-90 18 18)" />`
         : ''
     }
   </svg>`;
+  ringSvgCache.set(key, xml);
+  return xml;
 }
 
-function buildDropletSvg(sumMm: number, uid: string): string {
-  const level = 22 - Math.max(3, Math.min(21, (Math.min(sumMm, 15) / 15) * 19 + 3));
+const dropletSvgCache = new Map<string, string>();
+function buildDropletSvg(sumMm: number): string {
+  const q = Math.round(Math.max(0, Math.min(15, sumMm)) * 2) / 2;
+  const high = sumMm >= 8 ? 'h' : 'l';
+  const border = sumMm >= 5 ? 'b' : 's';
+  const key = `${q}_${high}_${border}`;
+  const hit = dropletSvgCache.get(key);
+  if (hit) return hit;
+  const level = 22 - Math.max(3, Math.min(21, (q / 15) * 19 + 3));
   const top = sumMm >= 8 ? '#fb7185' : '#38bdf8';
   const bottom = sumMm >= 8 ? '#e11d48' : '#0284c7';
   const d = 'M8 1.5 C8 1.5 2 9.5 2 14.5 A6 6 0 0 0 14 14.5 C14 9.5 8 1.5 8 1.5 Z';
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 22">
+  const xml = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 22">
     <defs>
-      <clipPath id="dc_${uid}"><path d="${d}" /></clipPath>
-      <linearGradient id="dg_${uid}" x1="0" y1="1" x2="0" y2="0">
+      <clipPath id="dc_${key}"><path d="${d}" /></clipPath>
+      <linearGradient id="dg_${key}" x1="0" y1="1" x2="0" y2="0">
         <stop offset="0%" stop-color="${bottom}" />
         <stop offset="100%" stop-color="${top}" />
       </linearGradient>
     </defs>
     <path d="${d}" fill="rgba(255,255,255,0.12)" stroke="${sumMm >= 5 ? 'rgba(56,189,248,0.85)' : 'rgba(255,255,255,0.4)'}" stroke-width="1.3" />
-    <g clip-path="url(#dc_${uid})">
-      <rect x="0" y="${level.toFixed(1)}" width="16" height="22" fill="url(#dg_${uid})" />
+    <g clip-path="url(#dc_${key})">
+      <rect x="0" y="${level.toFixed(1)}" width="16" height="22" fill="url(#dg_${key})" />
     </g>
     <circle cx="5.5" cy="11.5" r="1" fill="#ffffff" opacity="0.85" />
   </svg>`;
+  dropletSvgCache.set(key, xml);
+  return xml;
 }
 
 function getDotGlowColor(temp: number): string {
@@ -195,7 +211,7 @@ export const DailyForecastList = React.memo(function DailyForecastList({
                       <View style={styles.gaugeWrap}>
                         <UniversalSvg xml={buildRingSvg(prob)} width={22} height={22} />
                         <View style={styles.gaugeDrop}>
-                          <UniversalSvg xml={buildDropletSvg(precipSum, `${idx}`)} width={12} height={14} />
+                          <UniversalSvg xml={buildDropletSvg(precipSum)} width={12} height={14} />
                         </View>
                       </View>
                       <View style={styles.precipTextCol}>
@@ -292,7 +308,7 @@ export const DailyForecastList = React.memo(function DailyForecastList({
         </Pressable>
       ) : null}
     </View>
-    <CardRainOverlay intensity={rainIntensity} paused={rainPaused} seed={3} borderRadius={24} density="full" />
+    <CardRainOverlay intensity={rainIntensity} paused={rainPaused} seed={3} borderRadius={24} density="card" />
     </View>
   );
 });

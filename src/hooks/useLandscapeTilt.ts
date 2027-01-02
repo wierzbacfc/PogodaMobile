@@ -20,16 +20,16 @@ const ENTER_DEG = 58;
 const EXIT_DEG = 40;
 const MAX_ENTER_DEG = 122;
 const UPSIDE_DOWN_DEG = 140;
-const CONFIRM_SAMPLES = 3;
+const CONFIRM_SAMPLES = 2;
 const SMOOTHING = 0.6;
-const SENSOR_INTERVAL_MS = 33;
+const SENSOR_INTERVAL_MS = 100;
 
 /**
  * Detects a physical sideways tilt from the accelerometer without rotating the
  * Android Activity. The chart is rotated in JS instead, so opening it is instant
  * and can be animated smoothly in both directions.
  */
-export function useLandscapeTilt(onChange?: TiltListener): LandscapeTiltState {
+export function useLandscapeTilt(onChange?: TiltListener, enabled = true): LandscapeTiltState {
   const [state, setState] = useState<LandscapeTiltState>({ landscape: false, rotation: 0 });
   const onChangeRef = useRef(onChange);
 
@@ -38,6 +38,7 @@ export function useLandscapeTilt(onChange?: TiltListener): LandscapeTiltState {
   }, [onChange]);
 
   useEffect(() => {
+    if (!enabled) return;
     let subscription: { remove: () => void } | undefined;
     let cancelled = false;
     let filteredX: number | null = null;
@@ -183,7 +184,7 @@ export function useLandscapeTilt(onChange?: TiltListener): LandscapeTiltState {
       cancelled = true;
       subscription?.remove();
     };
-  }, []);
+  }, [enabled]);
 
   return state;
 }

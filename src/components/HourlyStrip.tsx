@@ -2,11 +2,8 @@ import React, { useMemo, useState } from 'react';
 import {
   Animated,
   LayoutChangeEvent,
-  NativeScrollEvent,
-  NativeSyntheticEvent,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -339,9 +336,14 @@ export const HourlyStrip = React.memo(function HourlyStrip({
     [scrollXAnim, maxScroll, maxThumbX],
   );
 
-  const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    scrollXAnim.setValue(e.nativeEvent.contentOffset.x);
-  };
+  const onScroll = useMemo(
+    () =>
+      Animated.event(
+        [{ nativeEvent: { contentOffset: { x: scrollXAnim } } }],
+        { useNativeDriver: Platform.OS !== 'web' },
+      ),
+    [scrollXAnim],
+  );
 
   return (
     <View style={styles.rainShell}>
@@ -368,7 +370,7 @@ export const HourlyStrip = React.memo(function HourlyStrip({
         onTouchEnd={() => onHorizontalLock?.(false)}
         onTouchCancel={() => onHorizontalLock?.(false)}
       >
-        <ScrollView
+        <Animated.ScrollView
           horizontal
           nestedScrollEnabled
           directionalLockEnabled
@@ -428,7 +430,7 @@ export const HourlyStrip = React.memo(function HourlyStrip({
               </Pressable>
             );
           })}
-        </ScrollView>
+        </Animated.ScrollView>
       </View>
 
       {/* Scroll indicator */}
@@ -476,7 +478,7 @@ export const HourlyStrip = React.memo(function HourlyStrip({
         )}
       </View>
     </View>
-    <CardRainOverlay intensity={rainIntensity} paused={rainPaused} seed={2} borderRadius={24} density="full" />
+    <CardRainOverlay intensity={rainIntensity} paused={rainPaused} seed={2} borderRadius={24} density="card" />
     </View>
   );
 });

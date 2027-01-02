@@ -10,7 +10,7 @@ import {
   type CommuteVerdict,
 } from '../lib/cycling';
 import type { AirQualityData, DailyData, HourlyData, SavedLocation } from '../lib/types';
-import { formatTemp, getLocationSourceLabel } from '../lib/utils';
+import { formatCitySubtitle, formatTemp } from '../lib/utils';
 import { getWeatherInfo } from '../lib/weather-codes';
 import { CardRainOverlay, type RainIntensity } from './CardRainOverlay';
 import { CommuteHoursDialog } from './CommuteHoursDialog';
@@ -166,10 +166,7 @@ export const HeroCard = React.memo(function HeroCard({
     [hourly, currentIdx, airQuality, commuteHours],
   );
 
-  const displaySubtitle =
-    location.source === 'gps' || location.source === 'last' || location.source === 'default'
-      ? getLocationSourceLabel(location.source)
-      : location.admin1 || '';
+  const displaySubtitle = formatCitySubtitle(location);
 
   const isOlderDay = useMemo(() => {
     if (!lastUpdated) return false;
@@ -197,7 +194,7 @@ export const HeroCard = React.memo(function HeroCard({
   return (
     <View style={styles.rainShell}>
     <LinearGradient
-      colors={['rgba(24,24,27,0.88)', 'rgba(9,9,11,0.78)', 'rgba(9,9,11,0.88)']}
+      colors={['rgba(24,26,34,0.92)', 'rgba(11,13,20,0.86)', 'rgba(11,13,20,0.92)']}
       locations={[0, 0.5, 1]}
       start={{ x: 0.5, y: 0 }}
       end={{ x: 0.5, y: 1 }}
@@ -317,13 +314,14 @@ export const HeroCard = React.memo(function HeroCard({
       >
         <View style={styles.bikeLeft}>
           <View style={styles.bikeIconBox}>
-            <Icon name="bike" size={12} color="#34d399" strokeWidth={2.2} />
+            <Icon name="bike" size={13} color="#34d399" strokeWidth={2.2} />
           </View>
-          <Text style={[styles.bikeSchedule, isUltraNarrowBar && styles.bikeScheduleCompact]} numberOfLines={1}>
-            {isUltraNarrowBar && commute.compactSchedule.length > 10
-              ? formatBikeScheduleForBar(commute.compactSchedule, true)
-              : `Rower • ${formatBikeScheduleForBar(commute.compactSchedule, isNarrowBar)}`}
-          </Text>
+          <View style={styles.bikeTextCol}>
+            <Text style={styles.bikeTitle}>Rower</Text>
+            <Text style={[styles.bikeSchedule, isUltraNarrowBar && styles.bikeScheduleCompact]} numberOfLines={1}>
+              {formatBikeScheduleForBar(commute.compactSchedule, isNarrowBar)}
+            </Text>
+          </View>
         </View>
 
         <View style={styles.bikeRight}>
@@ -334,7 +332,7 @@ export const HeroCard = React.memo(function HeroCard({
           </View>
           <Icon
             name="chevron-down"
-            size={13}
+            size={14}
             color={expandedCard === 'bike' ? '#34d399' : '#a1a1aa'}
             strokeWidth={2.2}
             style={expandedCard === 'bike' ? { transform: [{ rotate: '180deg' }] } : undefined}
@@ -452,9 +450,9 @@ const styles = StyleSheet.create({
   card: {
     borderRadius: 24,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.15)',
-    padding: 14,
-    gap: 8,
+    borderColor: 'rgba(255,255,255,0.14)',
+    padding: 16,
+    gap: 10,
     overflow: 'hidden',
     boxShadow: '0px 16px 24px rgba(0, 0, 0, 0.6)',
   },
@@ -536,10 +534,10 @@ const styles = StyleSheet.create({
     boxShadow: '0px 0px 3px rgba(251, 191, 36, 0.8)',
   },
   refreshText: {
-    fontSize: 11,
-    lineHeight: 13,
+    fontSize: 11.5,
+    lineHeight: 14,
     fontWeight: '500',
-    color: '#e4e4e7',
+    color: '#f4f4f5',
     fontVariant: ['tabular-nums'],
   },
   coreRow: {
@@ -558,7 +556,7 @@ const styles = StyleSheet.create({
   },
   bigTemp: {
     fontSize: 64,
-    fontWeight: '200',
+    fontWeight: '300',
     color: '#ffffff',
     lineHeight: 66,
     letterSpacing: -3,
@@ -570,7 +568,7 @@ const styles = StyleSheet.create({
   degreeSign: {
     fontSize: 34,
     lineHeight: 40,
-    fontWeight: '300',
+    fontWeight: '400',
     color: '#22d3ee',
     marginLeft: 4,
   },
@@ -581,12 +579,12 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   feelsLabel: {
-    fontSize: 12,
+    fontSize: 13,
     color: '#e4e4e7',
     fontWeight: '500',
   },
   feelsVal: {
-    fontSize: 12,
+    fontSize: 13,
     color: '#ffffff',
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
@@ -595,13 +593,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginTop: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    marginTop: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
     borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.04)',
+    backgroundColor: 'rgba(255,255,255,0.06)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
+    borderColor: 'rgba(255,255,255,0.12)',
     alignSelf: 'flex-start',
     boxShadow: '0px 4px 8px rgba(0, 0, 0, 0.35)',
   },
@@ -631,13 +629,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   maxText: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '800',
     color: '#fcd34d',
     fontVariant: ['tabular-nums'],
   },
   minText: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '800',
     color: '#67e8f9',
     fontVariant: ['tabular-nums'],
@@ -686,60 +684,72 @@ const styles = StyleSheet.create({
   },
   condLabel: {
     marginTop: 4,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '700',
-    color: '#f4f4f5',
+    color: '#ffffff',
     textAlign: 'center',
-    lineHeight: 16,
+    lineHeight: 17,
     maxWidth: 140,
   },
   bikeBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    minHeight: 36,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    minHeight: 46,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
     borderRadius: 16,
-    backgroundColor: 'rgba(255,255,255,0.04)',
+    backgroundColor: 'rgba(255,255,255,0.06)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
-    marginTop: 4,
+    borderColor: 'rgba(255,255,255,0.12)',
+    marginTop: 2,
   },
   bikeBarCompact: {
     paddingHorizontal: 9,
   },
   bikeBarOpen: {
     borderColor: 'rgba(52,211,153,0.6)',
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: 'rgba(255,255,255,0.09)',
   },
   bikeLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
     flex: 1,
     minWidth: 0,
   },
   bikeIconBox: {
-    width: 20,
-    height: 20,
-    borderRadius: 6,
-    backgroundColor: 'rgba(16,185,129,0.15)',
+    width: 24,
+    height: 24,
+    borderRadius: 7,
+    backgroundColor: 'rgba(16,185,129,0.16)',
     borderWidth: 1,
-    borderColor: 'rgba(52,211,153,0.3)',
+    borderColor: 'rgba(52,211,153,0.34)',
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
+  bikeTextCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: 1,
+  },
+  bikeTitle: {
+    fontSize: 10.5,
+    lineHeight: 12,
+    fontWeight: '700',
+    letterSpacing: 0.3,
+    color: '#a7f3d0',
+  },
   bikeSchedule: {
-    fontSize: 11,
+    fontSize: 12,
+    lineHeight: 15,
     fontWeight: '600',
-    color: '#e4e4e7',
+    color: '#f4f4f5',
     fontVariant: ['tabular-nums'],
-    flexShrink: 1,
   },
   bikeScheduleCompact: {
-    fontSize: 10.5,
+    fontSize: 11.5,
   },
   bikeRight: {
     flexDirection: 'row',
@@ -749,19 +759,19 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   bikeBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 8,
     borderWidth: 1,
-    maxWidth: 165,
+    maxWidth: 152,
   },
   bikeBadgeCompact: {
-    paddingHorizontal: 6,
-    maxWidth: 126,
+    paddingHorizontal: 7,
+    maxWidth: 122,
   },
   bikeBadgeText: {
-    fontSize: 9.5,
-    lineHeight: 11,
+    fontSize: 11,
+    lineHeight: 13,
     fontWeight: '700',
   },
   bubbleWrap: {
@@ -859,15 +869,15 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   sectionTitle: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '700',
-    letterSpacing: 0.6,
-    color: '#d4d4d8',
+    letterSpacing: 0.5,
+    color: '#e4e4e7',
     textTransform: 'uppercase',
     flexShrink: 1,
   },
   sectionHint: {
-    fontSize: 9,
+    fontSize: 10.5,
     color: '#a1a1aa',
     fontVariant: ['tabular-nums'],
   },
@@ -879,16 +889,17 @@ const styles = StyleSheet.create({
   miniCard: {
     flex: 1,
     minWidth: 0,
-    padding: 6,
+    paddingHorizontal: 4,
+    paddingVertical: 6,
     borderRadius: 8,
-    backgroundColor: 'rgba(255,255,255,0.03)',
+    backgroundColor: 'rgba(255,255,255,0.04)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)',
+    borderColor: 'rgba(255,255,255,0.07)',
     alignItems: 'center',
   },
   miniTime: {
-    fontSize: 10,
-    lineHeight: 12,
+    fontSize: 11,
+    lineHeight: 14,
     fontWeight: '700',
     color: '#ffffff',
     fontVariant: ['tabular-nums'],
@@ -897,16 +908,16 @@ const styles = StyleSheet.create({
     marginVertical: 4,
   },
   miniTemp: {
-    fontSize: 11,
-    lineHeight: 13,
+    fontSize: 12.5,
+    lineHeight: 15,
     fontWeight: '800',
     color: '#ffffff',
     fontVariant: ['tabular-nums'],
   },
   miniFeels: {
-    fontSize: 8,
-    lineHeight: 11,
-    color: '#a1a1aa',
+    fontSize: 10,
+    lineHeight: 12,
+    color: '#d4d4d8',
     marginBottom: 4,
   },
   miniPrecipBadge: {
@@ -914,9 +925,9 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     paddingHorizontal: 2,
     borderRadius: 4,
-    backgroundColor: 'rgba(255,255,255,0.02)',
+    backgroundColor: 'rgba(255,255,255,0.03)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)',
+    borderColor: 'rgba(255,255,255,0.06)',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -927,16 +938,16 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(34,211,238,0.3)',
   },
   miniPrecipText: {
-    fontSize: 8,
-    lineHeight: 10,
+    fontSize: 10,
+    lineHeight: 12,
     fontWeight: '700',
-    color: '#a1a1aa',
+    color: '#d4d4d8',
     fontVariant: ['tabular-nums'],
   },
   miniWind: {
-    fontSize: 8,
-    lineHeight: 11,
-    color: '#a1a1aa',
+    fontSize: 10,
+    lineHeight: 12,
+    color: '#d4d4d8',
     marginTop: 3,
     fontVariant: ['tabular-nums'],
   },
@@ -981,8 +992,8 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   windowBadgeText: {
-    fontSize: 8,
-    lineHeight: 10,
+    fontSize: 10,
+    lineHeight: 12,
     fontWeight: '800',
   },
 });

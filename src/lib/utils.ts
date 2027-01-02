@@ -1,4 +1,4 @@
-import type { DailyData, HourlyData } from './types';
+import type { DailyData, HourlyData, SavedLocation } from './types';
 
 export interface ColorStop {
   value: number;
@@ -585,6 +585,120 @@ export function getMoonPhase(date: Date = new Date()) {
   if (phase < 0.72) return { name: 'Ubywający garb', icon: '🌖', illumination };
   if (phase < 0.78) return { name: 'Ostatnia kwadra', icon: '🌗', illumination };
   return { name: 'Ubywający sierp', icon: '🌘', illumination };
+}
+
+export function selectPrecipLabelIndices(probs: (number | null)[], minProb = 35): Set<number> {
+  const selected = new Set<number>();
+  const qualifying: number[] = [];
+  for (let i = 0; i < probs.length; i++) {
+    const p = probs[i];
+    if (p !== null && Number.isFinite(p) && p >= minProb) {
+      qualifying.push(i);
+    }
+  }
+  if (!qualifying.length) return selected;
+
+  const isFarEnough = (idx: number) => {
+    for (const chosen of selected) {
+      if (Math.abs(chosen - idx) < 2) return false;
+    }
+    return true;
+  };
+
+  let maxIdx = qualifying[0];
+  for (const idx of qualifying) {
+    if ((probs[idx] ?? -Infinity) > (probs[maxIdx] ?? -Infinity)) {
+      maxIdx = idx;
+    }
+  }
+  selected.add(maxIdx);
+
+  const localPeaks = qualifying
+    .filter(idx => {
+      const val = probs[idx] ?? -Infinity;
+      const left = idx > 0 ? probs[idx - 1] : null;
+      const right = idx < probs.length - 1 ? probs[idx + 1] : null;
+      const leftVal = left !== null && Number.isFinite(left) ? left : -Infinity;
+      const rightVal = right !== null && Number.isFinite(right) ? right : -Infinity;
+      return val >= leftVal && val >= rightVal;
+    })
+    .sort((a, b) => (probs[b] ?? 0) - (probs[a] ?? 0) || a - b);
+
+  for (const idx of localPeaks) {
+    if (isFarEnough(idx)) selected.add(idx);
+  }
+
+  for (const idx of qualifying) {
+    if (isFarEnough(idx)) selected.add(idx);
+  }
+
+  return selected;
+}
+
+export interface PressureTrend {
+  direction: 'up' | 'down' | 'steady';
+  label: string;
+  delta: number;
+}
+
+export function getPressureTrend(
+  pressures: (number | null | undefined)[] | undefined,
+  currentIdx: number,
+): PressureTrend | null {
+  if (!pressures || currentIdx < 0 || currentIdx >= pressures.length) return null;
+  const cur = pressures[currentIdx];
+  if (cur == null || !Number.isFinite(cur)) return null;
+
+  let ref: number | null = null;
+  let isForward = false;
+
+  for (const offset of [3, 2, 1]) {
+    const idx = currentIdx - offset;
+    if (idx >= 0) {
+      const candidate = pressures[idx];
+      if (candidate != null && Number.isFinite(candidate)) {
+        ref = candidate;
+        break;
+      }
+    }
+  }
+
+  if (ref === null) {
+    for (const offset of [3, 2, 1]) {
+      const idx = currentIdx + offset;
+      if (idx < pressures.length) {
+        const candidate = pressures[idx];
+        if (candidate != null && Number.isFinite(candidate)) {
+          ref = candidate;
+          isForward = true;
+          break;
+        }
+      }
+    }
+  }
+
+  if (ref === null) return null;
+
+  const rawDelta = isForward ? ref - cur : cur - ref;
+  const delta = Math.round(rawDelta);
+  if (rawDelta >= 1.5) return { direction: 'up', label: 'Rośnie', delta };
+  if (rawDelta <= -1.5) return { direction: 'down', label: 'Spada', delta };
+  return { direction: 'steady', label: 'Stabilne', delta };
+}
+
+export function formatCitySubtitle(
+  location: Pick<SavedLocation, 'name' | 'source' | 'admin1' | 'country' | 'countryCode'>,
+): string {
+  if (location.source === 'gps' || location.source === 'last' || location.source === 'default') {
+    return getLocationSourceLabel(location.source);
+  }
+  const stripped = (location.admin1 ?? '').replace(/^województwo\s+/i, '').trim();
+  const cleaned = stripped ? stripped.charAt(0).toLocaleUpperCase('pl-PL') + stripped.slice(1) : '';
+  if (!cleaned) return location.country || location.countryCode || '';
+  if (cleaned.toLocaleLowerCase('pl-PL') === location.name.trim().toLocaleLowerCase('pl-PL')) {
+    return location.country || location.countryCode || '';
+  }
+  return cleaned;
 }
 
 export function gpsDistance(lat1: number, lon1: number, lat2: number, lon2: number): number {

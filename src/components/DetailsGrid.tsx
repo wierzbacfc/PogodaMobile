@@ -7,7 +7,7 @@ import {
   formatTime,
   getCloudCoverInfo,
   getMoonPhase,
-  getMoonPhaseInfo,
+  getPressureTrend,
   getSunArcProgress,
   getVisibilityInfo,
   uvDescription,
@@ -44,6 +44,7 @@ function TileHeader({
   title,
   active,
   accentColor,
+  compact = false,
 }: {
   icon: string;
   color: string;
@@ -51,20 +52,21 @@ function TileHeader({
   title: string;
   active: boolean;
   accentColor: string;
+  compact?: boolean;
 }) {
   return (
     <View style={styles.tileHead}>
-      <View style={styles.tileHeadLeft}>
-        <View style={[styles.iconBadge, { backgroundColor: badgeBg }]}>
-          <Icon name={icon} size={12} color={color} strokeWidth={2.2} />
+      <View style={[styles.tileHeadLeft, compact && styles.tileHeadLeftCompact]}>
+        <View style={[styles.iconBadge, compact && styles.iconBadgeCompact, { backgroundColor: badgeBg }]}>
+          <Icon name={icon} size={compact ? 11 : 13} color={color} strokeWidth={2.2} />
         </View>
-        <Text style={styles.tileTitle} numberOfLines={1}>
+        <Text style={[styles.tileTitle, compact && styles.tileTitleCompact]} numberOfLines={1}>
           {title}
         </Text>
       </View>
       <Icon
         name="chevron-right"
-        size={12}
+        size={compact ? 11 : 12}
         color={active ? accentColor : '#71717a'}
         strokeWidth={2.4}
         style={active ? { transform: [{ rotate: '90deg' }] } : undefined}
@@ -137,7 +139,6 @@ export const DetailsGrid = React.memo(function DetailsGrid({
   const sunset = daily.sunset?.[dailyIdx];
   const sunArc = getSunArcProgress(sunrise, sunset, utcOffsetSeconds, now);
   const moon = getMoonPhase();
-  const moonPhaseInfo = getMoonPhaseInfo();
 
   const visibilityMeters = hourly.visibility?.[currentIdx] ?? null;
   const visibilityInfo = getVisibilityInfo(visibilityMeters);
@@ -156,11 +157,19 @@ export const DetailsGrid = React.memo(function DetailsGrid({
 
   const pressure = hourly.surface_pressure?.[currentIdx];
   const pressureText = pressure == null ? '—' : `${Math.round(pressure)} hPa`;
+  const pressureTrend = getPressureTrend(hourly.surface_pressure, currentIdx);
   let pressureDesc = 'Brak danych';
+  let pressureDescLong = 'Brak danych';
   if (pressure != null) {
     pressureDesc = 'W normie';
-    if (pressure > 1020) pressureDesc = 'Wysokie (Wyż)';
-    else if (pressure < 1005) pressureDesc = 'Niskie (Niż)';
+    pressureDescLong = 'W normie';
+    if (pressure > 1020) {
+      pressureDesc = 'Wysokie';
+      pressureDescLong = 'Wysokie (Wyż)';
+    } else if (pressure < 1005) {
+      pressureDesc = 'Niskie';
+      pressureDescLong = 'Niskie (Niż)';
+    }
   }
 
   const sunX = 10 + sunArc.progress * 100;
@@ -173,7 +182,9 @@ export const DetailsGrid = React.memo(function DetailsGrid({
 
   const isActive = (m: MetricType) => selected === m;
   const cardStyle = (m: MetricType) =>
-    isActive(m) ? [styles.tile, { borderColor: ACCENTS[m].border, backgroundColor: 'rgba(24,24,27,0.78)' }] : styles.tile;
+    isActive(m)
+      ? [styles.tile, compact && styles.tileCompact, { borderColor: ACCENTS[m].border, backgroundColor: 'rgba(24,24,27,0.78)' }]
+      : [styles.tile, compact && styles.tileCompact];
 
   const spfInfo = (() => {
     if (uvIndex === null) return { spf: '—', advice: 'Brak danych o promieniowaniu UV.' };
@@ -221,6 +232,7 @@ export const DetailsGrid = React.memo(function DetailsGrid({
               {formatTime(sunset) || '—'}
             </BubbleBox>
           </View>
+          <BubbleRow label="Długość dnia">{sunArc.daylightStr}</BubbleRow>
           <View style={styles.rowBox}>
             <View style={styles.rowBoxLeft}>
               <Icon name="moon" size={14} color="#818cf8" strokeWidth={2.2} />
@@ -312,8 +324,22 @@ export const DetailsGrid = React.memo(function DetailsGrid({
       content = (
         <>
           <BubbleRow label="Układ baryczny" valueColor="#d8b4fe">
-            {pressureDesc}
+            {pressureDescLong}
           </BubbleRow>
+          {pressureTrend ? (
+            <BubbleRow
+              label="Trend (3 h)"
+              valueColor={
+                pressureTrend.direction === 'up'
+                  ? '#34d399'
+                  : pressureTrend.direction === 'down'
+                    ? '#fb923c'
+                    : '#e4e4e7'
+              }
+            >
+              {pressureTrend.label} ({pressureTrend.delta > 0 ? `+${pressureTrend.delta}` : pressureTrend.delta} hPa)
+            </BubbleRow>
+          ) : null}
           <Advice tint="rgba(168,85,247,0.10)" border="rgba(192,132,252,0.20)">
             {pressureAdvice}
           </Advice>
@@ -378,26 +404,26 @@ export const DetailsGrid = React.memo(function DetailsGrid({
             title={sunArc.isDay ? 'Słońce' : 'Księżyc'}
             active={isActive('sun')}
             accentColor={ACCENTS.sun.color}
+            compact={compact}
           />
           {sunArc.isDay ? (
             <View>
-              <View style={styles.sunTopRow}>
-                <Text style={styles.sunValue}>{formatTime(sunrise) || '—'}</Text>
-                <Text style={styles.countdown} numberOfLines={1}>
-                  {compact ? sunArc.countdown.replace('Zachód ', '') : sunArc.countdown}
-                </Text>
-              </View>
+              <Text style={styles.tileValue}>{formatTime(sunset) || '—'}</Text>
+              <Text style={[styles.subLabel, { color: '#fcd34d' }]} numberOfLines={1}>
+                {sunArc.countdown.replace(/^Zachód\s*/i, 'Zachód · ')}
+              </Text>
               <View style={styles.sunArcWrap}>
-                <UniversalSvg xml={sunArcSvg} width="100%" height={34} />
+                <UniversalSvg xml={sunArcSvg} width="100%" height={30} />
               </View>
               <View style={styles.sunFooter}>
-                <Text style={styles.sunFooterText}>{`Zachód:\n${formatTime(sunset) || '—'}`}</Text>
-                <View style={styles.moonPhaseRow}>
-                  <Text style={styles.moonPhaseIcon}>{moonPhaseInfo.icon}</Text>
-                  <Text style={styles.moonPhaseText} numberOfLines={1}>
-                    {moonPhaseInfo.label}
+                <Text style={styles.sunFooterText}>
+                  {compact ? `Wschód ${formatTime(sunrise) || '—'}` : `Wsch. ${formatTime(sunrise) || '—'}`}
+                </Text>
+                {!compact ? (
+                  <Text style={styles.daylightText} numberOfLines={1}>
+                    {sunArc.daylightStr}
                   </Text>
-                </View>
+                ) : null}
               </View>
             </View>
           ) : (
@@ -406,7 +432,10 @@ export const DetailsGrid = React.memo(function DetailsGrid({
                 {moon.name}
               </Text>
               <Text style={styles.moonIllum} numberOfLines={1}>
-                {moon.illumination}% tarczy ({moonPhaseInfo.icon})
+                {moon.illumination}% tarczy
+              </Text>
+              <Text style={styles.moonSunrise} numberOfLines={1}>
+                Wschód {formatTime(sunrise) || '—'}
               </Text>
               <Bar pct={moon.illumination} colors={['#818cf8', '#a855f7']} />
             </View>
@@ -425,6 +454,7 @@ export const DetailsGrid = React.memo(function DetailsGrid({
             title="Widoczność"
             active={isActive('visibility')}
             accentColor={ACCENTS.visibility.color}
+            compact={compact}
           />
           <View>
             <View style={styles.valueBaselineRow}>
@@ -457,6 +487,7 @@ export const DetailsGrid = React.memo(function DetailsGrid({
             title="Zachmurzenie"
             active={isActive('cloudiness')}
             accentColor={ACCENTS.cloudiness.color}
+            compact={compact}
           />
           <View>
             <Text style={styles.tileValue}>{cloudCoverInfo.percent}%</Text>
@@ -479,6 +510,7 @@ export const DetailsGrid = React.memo(function DetailsGrid({
             title="Wilgotność"
             active={isActive('humidity')}
             accentColor={ACCENTS.humidity.color}
+            compact={compact}
           />
           <View>
             <Text style={styles.tileValue}>{Math.round(humidity)}%</Text>
@@ -505,6 +537,7 @@ export const DetailsGrid = React.memo(function DetailsGrid({
             title="Indeks UV"
             active={isActive('uv')}
             accentColor={ACCENTS.uv.color}
+            compact={compact}
           />
           <View>
             <View style={styles.valueBaselineRow}>
@@ -539,13 +572,39 @@ export const DetailsGrid = React.memo(function DetailsGrid({
             title="Ciśnienie"
             active={isActive('pressure')}
             accentColor={ACCENTS.pressure.color}
+            compact={compact}
           />
           <View>
-            <Text style={styles.tileValue} numberOfLines={1}>
-              {pressureText}
-            </Text>
+            <View style={styles.valueBaselineRow}>
+              <Text style={styles.tileValue} numberOfLines={1}>
+                {pressure == null ? '—' : Math.round(pressure)}
+              </Text>
+              {pressure != null ? <Text style={styles.unitSmall}>hPa</Text> : null}
+              {pressureTrend ? (
+                <Icon
+                  name="arrow-right"
+                  size={14}
+                  strokeWidth={2.5}
+                  color={
+                    pressureTrend.direction === 'up'
+                      ? '#34d399'
+                      : pressureTrend.direction === 'down'
+                        ? '#fb923c'
+                        : '#a1a1aa'
+                  }
+                  style={
+                    pressureTrend.direction === 'up'
+                      ? { transform: [{ rotate: '-45deg' }] }
+                      : pressureTrend.direction === 'down'
+                        ? { transform: [{ rotate: '45deg' }] }
+                        : undefined
+                  }
+                />
+              ) : null}
+            </View>
             <Text style={[styles.subLabel, { color: '#d8b4fe' }]} numberOfLines={1}>
               {pressureDesc}
+              {pressureTrend ? ` · ${pressureTrend.label}` : ''}
             </Text>
           </View>
           <Bar
@@ -575,16 +634,16 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   gridHeaderTitle: {
-    fontSize: 10,
-    lineHeight: 13,
+    fontSize: 11.5,
+    lineHeight: 15,
     fontWeight: '700',
-    letterSpacing: 0.6,
-    color: '#a1a1aa',
+    letterSpacing: 0.4,
+    color: '#e4e4e7',
   },
   gridHeaderHint: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '500',
-    color: '#71717a',
+    color: '#a1a1aa',
   },
   row: {
     flexDirection: 'row',
@@ -593,15 +652,18 @@ const styles = StyleSheet.create({
   tile: {
     flex: 1,
     minWidth: 0,
-    borderRadius: 16,
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.10)',
-    backgroundColor: 'rgba(24,24,27,0.5)',
-    paddingHorizontal: 12,
+    borderColor: 'rgba(255,255,255,0.14)',
+    backgroundColor: 'rgba(11,13,20,0.82)',
+    paddingHorizontal: 13,
     paddingVertical: 14,
     justifyContent: 'space-between',
-    gap: 4,
+    gap: 6,
     boxShadow: '0px 6px 10px rgba(0, 0, 0, 0.25)',
+  },
+  tileCompact: {
+    paddingHorizontal: 10,
   },
   tileHead: {
     flexDirection: 'row',
@@ -613,38 +675,43 @@ const styles = StyleSheet.create({
   tileHeadLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 6,
     flexShrink: 1,
     minWidth: 0,
   },
+  tileHeadLeftCompact: {
+    gap: 4,
+  },
   iconBadge: {
-    width: 18,
-    height: 18,
-    borderRadius: 7,
+    width: 22,
+    height: 22,
+    borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
+  iconBadgeCompact: {
+    width: 18,
+    height: 18,
+    borderRadius: 6,
+  },
   tileTitle: {
-    fontSize: 9.5,
-    lineHeight: 13,
+    fontSize: 11,
+    lineHeight: 14,
     fontWeight: '700',
-    letterSpacing: 0.15,
+    letterSpacing: 0.2,
     textTransform: 'uppercase',
-    color: '#a1a1aa',
+    color: '#d4d4d8',
     flexShrink: 1,
   },
-  sunValue: {
-    fontSize: 18,
-    lineHeight: 24,
-    fontWeight: '700',
-    color: '#ffffff',
-    fontVariant: ['tabular-nums'],
-    letterSpacing: -0.3,
+  tileTitleCompact: {
+    fontSize: 9,
+    lineHeight: 12,
+    letterSpacing: -0.1,
   },
   tileValue: {
-    fontSize: 20,
-    lineHeight: 24,
+    fontSize: 22,
+    lineHeight: 26,
     fontWeight: '700',
     color: '#ffffff',
     fontVariant: ['tabular-nums'],
@@ -653,36 +720,22 @@ const styles = StyleSheet.create({
   valueBaselineRow: {
     flexDirection: 'row',
     alignItems: 'baseline',
-    gap: 6,
+    gap: 5,
   },
   unitSmall: {
-    fontSize: 12,
-    lineHeight: 16,
+    fontSize: 13,
+    lineHeight: 17,
     fontWeight: '400',
-    color: '#a1a1aa',
+    color: '#d4d4d8',
   },
   subLabel: {
-    fontSize: 11,
-    lineHeight: 15,
+    fontSize: 12,
+    lineHeight: 16,
     fontWeight: '600',
     marginTop: 2,
   },
-  sunTopRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    gap: 4,
-  },
-  countdown: {
-    fontSize: 10,
-    lineHeight: 13,
-    fontWeight: '500',
-    color: '#fcd34d',
-    flexShrink: 1,
-    fontVariant: ['tabular-nums'],
-  },
   sunArcWrap: {
-    height: 34,
+    height: 30,
     marginTop: 2,
     width: '100%',
   },
@@ -690,40 +743,30 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 4,
+    gap: 6,
     marginTop: 4,
-    paddingTop: 4,
+    paddingTop: 5,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.05)',
+    borderTopColor: 'rgba(255,255,255,0.08)',
   },
   sunFooterText: {
-    fontSize: 10,
-    lineHeight: 12,
-    color: '#a1a1aa',
+    fontSize: 11,
+    lineHeight: 14,
+    color: '#d4d4d8',
     fontVariant: ['tabular-nums'],
     flexShrink: 0,
   },
-  moonPhaseRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    flexShrink: 1,
-    minWidth: 0,
-  },
-  moonPhaseIcon: {
-    fontSize: 10,
+  daylightText: {
+    fontSize: 10.5,
     lineHeight: 13,
-  },
-  moonPhaseText: {
-    fontSize: 9.5,
-    lineHeight: 12,
     fontWeight: '500',
-    color: '#a5b4fc',
+    color: '#a1a1aa',
+    fontVariant: ['tabular-nums'],
     flexShrink: 1,
   },
   moonName: {
-    fontSize: 16,
-    lineHeight: 20,
+    fontSize: 17,
+    lineHeight: 21,
     fontWeight: '700',
     color: '#ffffff',
   },
@@ -734,17 +777,25 @@ const styles = StyleSheet.create({
     color: '#a5b4fc',
     marginTop: 2,
   },
+  moonSunrise: {
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '500',
+    color: '#fcd34d',
+    marginTop: 4,
+    fontVariant: ['tabular-nums'],
+  },
   barTrack: {
     width: '100%',
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255,255,255,0.10)',
+    height: 5,
+    borderRadius: 2.5,
+    backgroundColor: 'rgba(255,255,255,0.12)',
     overflow: 'hidden',
-    marginTop: 8,
+    marginTop: 6,
   },
   barFill: {
-    height: 4,
-    borderRadius: 2,
+    height: 5,
+    borderRadius: 2.5,
   },
   bubbleWrap: {
     position: 'relative',
@@ -787,8 +838,8 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   bubbleTitle: {
-    fontSize: 12,
-    lineHeight: 16,
+    fontSize: 14,
+    lineHeight: 18,
     fontWeight: '700',
     color: '#ffffff',
     letterSpacing: -0.1,
@@ -804,16 +855,16 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   bubbleBadgeText: {
-    fontSize: 10,
-    lineHeight: 13,
+    fontSize: 11.5,
+    lineHeight: 15,
     fontWeight: '600',
-    color: '#d4d4d8',
+    color: '#e4e4e7',
     fontVariant: ['tabular-nums'],
   },
   bubbleClose: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
     backgroundColor: 'rgba(255,255,255,0.10)',
     alignItems: 'center',
     justifyContent: 'center',
@@ -830,19 +881,19 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     backgroundColor: 'rgba(255,255,255,0.04)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)',
+    borderColor: 'rgba(255,255,255,0.06)',
   },
   boxLabel: {
-    fontSize: 10,
-    lineHeight: 13,
+    fontSize: 11,
+    lineHeight: 14,
     fontWeight: '700',
-    letterSpacing: 0.4,
+    letterSpacing: 0.3,
     color: '#a1a1aa',
     textTransform: 'uppercase',
   },
   boxValue: {
-    fontSize: 14,
-    lineHeight: 18,
+    fontSize: 15,
+    lineHeight: 19,
     fontWeight: '700',
     color: '#ffffff',
     marginTop: 2,
@@ -857,7 +908,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     backgroundColor: 'rgba(255,255,255,0.04)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)',
+    borderColor: 'rgba(255,255,255,0.06)',
   },
   rowBoxLeft: {
     flexDirection: 'row',
@@ -866,15 +917,15 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   rowBoxLabel: {
-    fontSize: 12,
-    lineHeight: 16,
+    fontSize: 13,
+    lineHeight: 17,
     fontWeight: '500',
-    color: '#a1a1aa',
+    color: '#d4d4d8',
     flexShrink: 1,
   },
   rowBoxValue: {
-    fontSize: 12,
-    lineHeight: 16,
+    fontSize: 13,
+    lineHeight: 17,
     fontWeight: '700',
     color: '#ffffff',
     fontVariant: ['tabular-nums'],
@@ -882,9 +933,9 @@ const styles = StyleSheet.create({
     textAlign: 'right',
   },
   advice: {
-    fontSize: 12,
+    fontSize: 13,
     lineHeight: 19,
-    color: '#d4d4d8',
+    color: '#e4e4e7',
     borderRadius: 16,
     borderWidth: 1,
     padding: 10,

@@ -155,7 +155,7 @@ export const CitySlide = React.memo(function CitySlide({
   const scrollYRef = useRef(0);
   const viewportHRef = useRef(0);
   const gridTopRef = useRef(0);
-  const DOCK_RESERVE = 92;
+  const DOCK_RESERVE = 106;
   const TOP_MARGIN = 10;
 
   const handleScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -288,7 +288,7 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: 14,
     paddingTop: 28,
-    paddingBottom: 110,
+    paddingBottom: 124,
     gap: 14,
   },
   skeletonWrap: {

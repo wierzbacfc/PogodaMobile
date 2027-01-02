@@ -6,6 +6,7 @@ import {
   Pressable,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -18,6 +19,7 @@ import {
   getDateKeyFromHour,
   getDayLabel,
   getSvgSpline,
+  selectPrecipLabelIndices,
 } from '../lib/utils';
 import { CardRainOverlay, type RainIntensity } from './CardRainOverlay';
 import { Icon } from './Icon';
@@ -47,7 +49,7 @@ type StripItem =
       isNow: boolean;
     };
 
-const CELL_HEIGHT = 102;
+const CELL_HEIGHT = 112;
 
 function PrecipChart({
   cols,
@@ -75,7 +77,8 @@ function PrecipChart({
 
   const svg = useMemo(() => {
     if (!cols.length || layerW <= 0) return '';
-    const segments: { x: number; y: number; prob: number }[][] = [[]];
+    const labelIndices = selectPrecipLabelIndices(cols.map(c => c.prob), 35);
+    const segments: { x: number; y: number; prob: number; colIdx: number }[][] = [[]];
     cols.forEach((col, idx) => {
       const segment = segments[segments.length - 1];
       if (col.prob === null) {
@@ -84,7 +87,7 @@ function PrecipChart({
       }
       const x = (idx * 29 + 17) * sx;
       const y = (64 - (col.prob / 100) * 52) * sy;
-      segment.push({ x, y, prob: col.prob });
+      segment.push({ x, y, prob: col.prob, colIdx: idx });
     });
 
     const grid = `
@@ -113,11 +116,10 @@ function PrecipChart({
       .flat()
       .filter(p => p.prob >= 20)
       .map(p => {
-        const label =
-          p.prob >= 35
-            ? `<text x="${p.x.toFixed(1)}" y="${Math.max(9 * sy, p.y - 4 * sy).toFixed(1)}" fill="#a5f3fc" font-size="8.5" font-weight="bold" text-anchor="middle" font-family="sans-serif">${formatPrecipitationProbability(p.prob)}</text>`
-            : '';
-        return `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="2" fill="#22d3ee" stroke="#09090b" stroke-width="1" />${label}`;
+        const label = labelIndices.has(p.colIdx)
+          ? `<text x="${p.x.toFixed(1)}" y="${Math.max(10 * sy, p.y - 5 * sy).toFixed(1)}" fill="#a5f3fc" font-size="9.5" font-weight="bold" text-anchor="middle" font-family="sans-serif" stroke="#09090b" stroke-width="2.6" paint-order="stroke">${formatPrecipitationProbability(p.prob)}</text>`
+          : '';
+        return `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="2.2" fill="#22d3ee" stroke="#09090b" stroke-width="1" />${label}`;
       })
       .join('');
 
@@ -167,9 +169,7 @@ function PrecipChart({
                   ? amount < 0.1
                     ? '<0,1'
                     : amount.toFixed(1)
-                  : (col.prob ?? 0) >= 20
-                    ? '0'
-                    : '·';
+                  : '';
             const labelColor = hasAmount ? '#67e8f9' : (col.prob ?? 0) >= 20 ? '#67e8f9' : '#a1a1aa';
             return (
               <View key={idx} style={styles.barCol}>
@@ -242,6 +242,8 @@ export const HourlyStrip = React.memo(function HourlyStrip({
   const [viewportW, setViewportW] = useState(0);
   const [contentW, setContentW] = useState(0);
   const [scrollXAnim] = useState(() => new Animated.Value(0));
+  const { width: winW } = useWindowDimensions();
+  const compactHeader = winW < 410;
 
   const items = useMemo<StripItem[]>(() => {
     const todayKey = getDateKeyFromHour(hourly.time[currentIdx]);
@@ -321,7 +323,7 @@ export const HourlyStrip = React.memo(function HourlyStrip({
     return { data, maxRain, showByDefault, hasMissingProb, hasMissingAmount, partial, summary };
   }, [hourly, currentIdx]);
 
-  const cardW = viewportW > 0 ? Math.max(40, Math.min(64, (viewportW - 36) / 6.5)) : 48;
+  const cardW = viewportW > 0 ? Math.max(50, Math.min(68, (viewportW - 24) / 5.5)) : 54;
 
   const indicatorWidth = contentW > viewportW && contentW > 0 ? (viewportW / contentW) * viewportW : 0;
   const maxScroll = Math.max(1, contentW - viewportW);
@@ -352,13 +354,13 @@ export const HourlyStrip = React.memo(function HourlyStrip({
       <View style={styles.header}>
         <View style={styles.headerTitleRow}>
           <Icon name="clock" size={14} color="#60a5fa" strokeWidth={2.2} />
-          <Text style={styles.title}>PROGNOZA GODZINOWA</Text>
+          <Text style={styles.title}>{compactHeader ? 'GODZINOWA · 36 H' : 'PROGNOZA GODZINOWA'}</Text>
         </View>
         <View style={styles.headerRight}>
-          <Text style={styles.hoursTag}>36 h</Text>
+          {!compactHeader ? <Text style={styles.hoursTag}>36 h</Text> : null}
           <Pressable onPress={() => onOpenLandscape()} style={styles.chartBtn} accessibilityRole="button" accessibilityLabel="Otwórz pełnoekranowy wykres 7-dniowy">
-            <Icon name="maximize-2" size={10} color="#60a5fa" strokeWidth={2.4} />
-            <Text style={styles.chartBtnText}>Wykres</Text>
+            <Icon name="maximize-2" size={11} color="#60a5fa" strokeWidth={2.4} />
+            <Text style={styles.chartBtnText}>Wykres 7 dni</Text>
           </Pressable>
         </View>
       </View>
@@ -412,7 +414,7 @@ export const HourlyStrip = React.memo(function HourlyStrip({
               >
                 <Text style={[styles.hour, item.isNow && styles.hourNow]}>{item.label}</Text>
                 <View style={styles.iconWrap}>
-                  <Weather3DIcon code={item.code} isDay={item.isDay} size={22} />
+                  <Weather3DIcon code={item.code} isDay={item.isDay} size={24} />
                 </View>
                 <Text style={styles.temp}>{formatTemp(item.temp)}</Text>
                 {item.missingAmount ? (
@@ -421,11 +423,11 @@ export const HourlyStrip = React.memo(function HourlyStrip({
                   <Text style={styles.badgeMuted}>—</Text>
                 ) : showProb ? (
                   <View style={styles.probRow}>
-                    <Icon name="droplets" size={8} color="#67e8f9" strokeWidth={2.4} />
+                    <Icon name="droplets" size={9} color="#67e8f9" strokeWidth={2.4} />
                     <Text style={styles.probText}>{formatPrecipitationProbability(item.precipProb)}</Text>
                   </View>
                 ) : (
-                  <Text style={styles.badgeDot}>·</Text>
+                  <View style={styles.badgeSpacer} />
                 )}
               </Pressable>
             );
@@ -460,8 +462,8 @@ export const HourlyStrip = React.memo(function HourlyStrip({
             </View>
             {next12.data.length > 0 ? (
               <View style={styles.precipShowRow}>
-                <Text style={styles.precipShowText}>Wykres</Text>
-                <Icon name="chevron-down" size={12} color="#a1a1aa" strokeWidth={2.4} />
+                <Text style={styles.precipShowText}>Opady 12 h</Text>
+                <Icon name="chevron-down" size={12} color="#93c5fd" strokeWidth={2.4} />
               </View>
             ) : null}
           </Pressable>
@@ -490,8 +492,8 @@ const styles = StyleSheet.create({
   card: {
     borderRadius: 24,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.15)',
-    backgroundColor: 'rgba(9,9,11,0.75)',
+    borderColor: 'rgba(255,255,255,0.14)',
+    backgroundColor: 'rgba(11,13,20,0.82)',
     paddingVertical: 14,
     paddingHorizontal: 10,
     gap: 10,
@@ -513,8 +515,8 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   title: {
-    fontSize: 11,
-    lineHeight: 14,
+    fontSize: 11.5,
+    lineHeight: 15,
     fontWeight: '700',
     letterSpacing: 0.3,
     color: '#e4e4e7',
@@ -533,16 +535,16 @@ const styles = StyleSheet.create({
   chartBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
     borderRadius: 999,
-    backgroundColor: 'rgba(59,130,246,0.15)',
+    backgroundColor: 'rgba(59,130,246,0.16)',
     borderWidth: 1,
-    borderColor: 'rgba(96,165,250,0.3)',
+    borderColor: 'rgba(96,165,250,0.34)',
   },
   chartBtnText: {
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: '600',
     color: '#bfdbfe',
   },
@@ -553,7 +555,7 @@ const styles = StyleSheet.create({
   },
   sepCol: {
     height: CELL_HEIGHT,
-    width: 22,
+    minWidth: 52,
     marginRight: 6,
     alignItems: 'center',
     justifyContent: 'center',
@@ -561,46 +563,48 @@ const styles = StyleSheet.create({
   },
   sepLine: {
     position: 'absolute',
-    left: 1,
-    top: 10,
-    bottom: 10,
+    left: '50%',
+    top: 8,
+    bottom: 8,
     width: 1,
-    backgroundColor: 'rgba(255,255,255,0.15)',
+    backgroundColor: 'rgba(255,255,255,0.12)',
   },
   sepTextWrap: {
-    width: 20,
-    height: CELL_HEIGHT,
+    paddingHorizontal: 7,
+    paddingVertical: 4,
+    borderRadius: 8,
+    backgroundColor: 'rgba(59,130,246,0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(96,165,250,0.34)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   sepText: {
-    width: 86,
     textAlign: 'center',
     fontSize: 10,
     lineHeight: 12,
     fontWeight: '700',
-    letterSpacing: 0.5,
-    color: '#d4d4d8',
-    transform: [{ rotate: '90deg' }],
+    letterSpacing: 0.4,
+    color: '#bfdbfe',
   },
   cell: {
     height: CELL_HEIGHT,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.06)',
-    backgroundColor: 'rgba(255,255,255,0.04)',
-    paddingVertical: 8,
+    borderColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    paddingVertical: 9,
     paddingHorizontal: 2,
     alignItems: 'center',
-    gap: 4,
+    justifyContent: 'space-between',
   },
   cellNow: {
-    backgroundColor: 'rgba(59,130,246,0.25)',
-    borderColor: 'rgba(96,165,250,0.5)',
+    backgroundColor: 'rgba(59,130,246,0.26)',
+    borderColor: 'rgba(96,165,250,0.55)',
   },
   hour: {
-    fontSize: 11,
-    lineHeight: 13,
+    fontSize: 11.5,
+    lineHeight: 14,
     fontWeight: '600',
     color: '#e4e4e7',
     fontVariant: ['tabular-nums'],
@@ -612,8 +616,8 @@ const styles = StyleSheet.create({
     marginVertical: 2,
   },
   temp: {
-    fontSize: 12,
-    lineHeight: 14,
+    fontSize: 14,
+    lineHeight: 17,
     fontWeight: '700',
     color: '#ffffff',
     fontVariant: ['tabular-nums'],
@@ -623,26 +627,24 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 2,
-    height: 13,
+    height: 14,
   },
   probText: {
-    fontSize: 10,
-    lineHeight: 12,
+    fontSize: 11,
+    lineHeight: 13,
     fontWeight: '700',
     color: '#67e8f9',
     fontVariant: ['tabular-nums'],
   },
   badgeMuted: {
-    fontSize: 10,
-    lineHeight: 13,
+    fontSize: 10.5,
+    lineHeight: 14,
+    height: 14,
     color: '#d4d4d8',
     fontVariant: ['tabular-nums'],
   },
-  badgeDot: {
-    fontSize: 10,
-    lineHeight: 13,
-    color: '#a1a1aa',
-    fontVariant: ['tabular-nums'],
+  badgeSpacer: {
+    height: 14,
   },
   indicatorTrack: {
     height: 3,
@@ -681,8 +683,8 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   precipSummary: {
-    fontSize: 11,
-    lineHeight: 15,
+    fontSize: 11.5,
+    lineHeight: 16,
     fontWeight: '500',
     color: '#e4e4e7',
     flexShrink: 1,
@@ -694,9 +696,9 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   precipShowText: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '600',
-    color: '#a1a1aa',
+    color: '#93c5fd',
   },
   chartCard: {
     borderRadius: 16,
@@ -726,7 +728,7 @@ const styles = StyleSheet.create({
   pctLabel: {
     position: 'absolute',
     right: 0,
-    fontSize: 10,
+    fontSize: 10.5,
     lineHeight: 12,
     color: '#e4e4e7',
     fontVariant: ['tabular-nums'],
@@ -755,8 +757,8 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   mmLabel: {
-    fontSize: 9,
-    lineHeight: 11,
+    fontSize: 10,
+    lineHeight: 12,
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
     marginBottom: 2,
@@ -783,8 +785,8 @@ const styles = StyleSheet.create({
   hourLabel: {
     flex: 1,
     textAlign: 'center',
-    fontSize: 10,
-    lineHeight: 12,
+    fontSize: 11,
+    lineHeight: 13,
     color: '#d4d4d8',
     fontVariant: ['tabular-nums'],
   },
@@ -830,7 +832,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#22d3ee',
   },
   legendLabel: {
-    fontSize: 11,
+    fontSize: 11.5,
     color: '#e4e4e7',
     fontWeight: '500',
   },
@@ -844,7 +846,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.05)',
   },
   collapseText: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '600',
     color: '#d4d4d8',
   },

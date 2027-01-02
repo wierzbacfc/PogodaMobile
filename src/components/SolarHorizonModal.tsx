@@ -25,7 +25,8 @@ interface SolarHorizonModalProps {
   onRefreshGps?: () => void;
 }
 
-const minuteFormat = new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 1 });
+const minuteFormat = new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 0 });
+const degFormat = new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 1 });
 const DEG_TO_RAD = Math.PI / 180;
 
 function formatIntervalHeadline(interval: SunshineInterval): string {
@@ -407,39 +408,41 @@ export function SolarHorizonModal({
                 <View style={[styles.verdictCard, verdictStyle]}>
                   <View style={styles.verdictHeader}>
                     <Icon name={verdictIcon} size={18} color={verdictIconColor} strokeWidth={2.1} />
-                    <Text style={styles.verdictTitle}>{nowcast.verdict.title}</Text>
+                    <Text style={styles.verdictTitle} numberOfLines={2}>
+                      {nowcast.verdict.title}
+                    </Text>
+                    <View style={styles.windowPill}>
+                      <Text style={styles.windowPillText} numberOfLines={1}>
+                        {sunriseDuringForecast?.label ?? nowcast.bestWindow?.label ?? 'Brak okna'}
+                      </Text>
+                    </View>
                   </View>
                   <Text style={styles.verdictDetail}>{nowcast.verdict.detail}</Text>
-                </View>
-
-                <View style={styles.summaryRow}>
-                  <View style={styles.summaryCard}>
-                    <Text style={styles.summaryLabel}>Szansa na słońce (3 h)</Text>
-                    <Text style={styles.summaryValue}>
-                      {nowcast.peakProbability !== null
-                        ? (nowcast.averageProbability !== null && nowcast.averageProbability !== nowcast.peakProbability
-                          ? `śr. ${nowcast.averageProbability}% · maks. ${nowcast.peakProbability}%`
-                          : `${nowcast.peakProbability}%`)
-                        : 'Brak danych'}
-                    </Text>
-                    <Text style={styles.summarySub}>
-                      {nowcast.totalSunshineMinutes !== null
-                        ? `ok. ${minuteFormat.format(nowcast.totalSunshineMinutes)} min słońca`
-                        : 'niepełna seria'}
-                    </Text>
-                  </View>
-                  <View style={styles.summaryCard}>
-                    <Text style={styles.summaryLabel}>
-                      {sunriseDuringForecast ? 'Wschód słońca' : 'Najlepsze okno'}
-                    </Text>
-                    <Text style={[styles.summaryValue, styles.summaryValueAmber]}>
-                      {sunriseDuringForecast?.label ?? nowcast.bestWindow?.label ?? 'Brak przejaśnień'}
-                    </Text>
-                    <Text style={styles.summarySub}>
-                      {nowcast.bestWindow
-                        ? `śr. ${nowcast.bestWindow.avgProbability}% · ~${minuteFormat.format(nowcast.bestWindow.sunshineMinutes)} min`
-                        : (nowcast.holes.length > 0 ? 'krótki prześwit w chmurach' : 'zwarte zachmurzenie')}
-                    </Text>
+                  <View style={styles.summaryMetricsRow}>
+                    <View style={styles.summaryMetric}>
+                      <Text style={styles.summaryMetricLabel}>Śr. szansa</Text>
+                      <Text style={styles.summaryMetricValue}>
+                        {nowcast.averageProbability !== null ? `${nowcast.averageProbability}%` : '—'}
+                      </Text>
+                    </View>
+                    <View style={styles.summaryMetricDivider} />
+                    <View style={styles.summaryMetric}>
+                      <Text style={styles.summaryMetricLabel}>Słońce (3 h)</Text>
+                      <Text style={styles.summaryMetricValue}>
+                        {nowcast.totalSunshineMinutes !== null
+                          ? `~${minuteFormat.format(nowcast.totalSunshineMinutes)} min`
+                          : '—'}
+                      </Text>
+                    </View>
+                    <View style={styles.summaryMetricDivider} />
+                    <View style={styles.summaryMetric}>
+                      <Text style={styles.summaryMetricLabel}>
+                        {sunriseDuringForecast ? 'Wschód' : 'Najlepsze okno'}
+                      </Text>
+                      <Text style={[styles.summaryMetricValue, styles.summaryValueAmber]} numberOfLines={1}>
+                        {sunriseDuringForecast?.label ?? nowcast.bestWindow?.label ?? 'brak'}
+                      </Text>
+                    </View>
                   </View>
                 </View>
 
@@ -463,7 +466,7 @@ export function SolarHorizonModal({
                 <View style={styles.chartCard}>
                   <View style={styles.chartHeaderRow}>
                     <Text style={styles.chartTitle}>Prawdopodobieństwo słońca (co 15 min)</Text>
-                    <Text style={styles.chartScaleHint}>0–100%</Text>
+                    <Text style={styles.chartScaleHint}>%</Text>
                   </View>
                   <SunshineProbabilityChart
                     forecast={nowcast}
@@ -516,7 +519,7 @@ export function SolarHorizonModal({
             {solarPos ? (
               <View style={styles.footerRow}>
                 <Text style={styles.footerText}>
-                  Słońce {minuteFormat.format(solarPos.elevation)}° ({degreesToCardinal(solarPos.azimuth)})
+                  Słońce {degFormat.format(solarPos.elevation)}° ({degreesToCardinal(solarPos.azimuth)})
                 </Text>
                 {nowcast?.sunset ? (
                   <Text style={styles.footerText}>Zachód {nowcast.sunset.label}</Text>
@@ -558,7 +561,7 @@ function CloudRadarCard({
       </View>
       <View style={styles.radarBody}>
         <View style={styles.radarSvgWrap}>
-          <UniversalSvg xml={svg} width={178} height={178} />
+          <UniversalSvg xml={svg} width={144} height={144} />
         </View>
         <View style={styles.radarMetaCol}>
           <View style={styles.legendItem}>
@@ -572,19 +575,19 @@ function CloudRadarCard({
           {cloudWind ? (
             <View style={styles.legendItem}>
               <View style={[styles.legendDot, { backgroundColor: '#38bdf8' }]} />
-              <Text style={styles.legendText}>Tor z {cloudWind.directionCode} ({cloudWind.speedKmh} km/h)</Text>
+              <Text style={styles.legendText}>Tor: {cloudWind.directionCode} {cloudWind.speedKmh} km/h</Text>
             </View>
           ) : null}
           {solarPos.elevation > -2 ? (
             <View style={styles.legendItem}>
               <View style={[styles.legendDot, { backgroundColor: '#fbbf24' }]} />
-              <Text style={styles.legendText}>Słońce ({degreesToCardinal(solarPos.azimuth)}, {minuteFormat.format(solarPos.elevation)}°)</Text>
+              <Text style={styles.legendText}>Słońce: {degreesToCardinal(solarPos.azimuth)} {degFormat.format(solarPos.elevation)}°</Text>
             </View>
           ) : null}
           {satellite.localCloudCover !== null ? (
             <View style={styles.radarStatChip}>
               <Text style={styles.radarStatText}>
-                Nad miastem: {satellite.localCloudCover}% chmur
+                Nad miastem: {satellite.localCloudCover}%
               </Text>
             </View>
           ) : null}
@@ -631,8 +634,8 @@ function SunshineProbabilityChart({ forecast, selectedIndex, onSelect }: {
           const isBestWindow = !!bestWindow && intervalStart >= bestWindow.start && intervalStart < bestWindow.end;
           const selected = selectedIndex === index;
           const pct = probability === null ? 0 : Math.max(0, Math.min(100, probability));
-          // Na 12 kolumnach pokazuj etykietę co 2. słupek (co 30 min) albo dla wybranego, aby nie ściskać na 320 px
-          const showLabel = index % 2 === 0 || selected;
+          // Na 12 kolumnach pokazuj etykietę co 2. słupek (co 30 min) albo dla wybranego, bez kolizji z sąsiadem
+          const showLabel = selected || (index % 2 === 0 && Math.abs(index - selectedIndex) !== 1);
           const barColor = isNightInterval
             ? 'rgba(113,113,122,0.35)'
             : isBestWindow
@@ -653,7 +656,7 @@ function SunshineProbabilityChart({ forecast, selectedIndex, onSelect }: {
               accessibilityLabel={`${label}, ${formatIntervalHeadline(interval)}${isBestWindow ? ', w najlepszym oknie' : ''}`}
             >
               <Text style={[styles.barPct, selected && styles.barPctSelected]}>
-                {probability === null ? '—' : isNightInterval ? '·' : `${pct}`}
+                {probability === null ? '—' : isNightInterval ? '·' : selected ? `${pct}%` : `${pct}`}
               </Text>
               <View style={styles.barTrack}>
                 {probability === null ? (
@@ -824,7 +827,7 @@ const styles = StyleSheet.create({
     padding: 12,
     borderRadius: 16,
     borderWidth: 1,
-    gap: 4,
+    gap: 8,
   },
   verdictSunny: {
     backgroundColor: 'rgba(251,191,36,0.12)',
@@ -845,14 +848,61 @@ const styles = StyleSheet.create({
   },
   verdictTitle: {
     flex: 1,
+    minWidth: 0,
     fontSize: 13.5,
     fontWeight: '700',
     color: '#ffffff',
   },
+  windowPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    backgroundColor: 'rgba(251,191,36,0.18)',
+    borderWidth: 1,
+    borderColor: 'rgba(251,191,36,0.38)',
+    flexShrink: 0,
+  },
+  windowPillText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#fcd34d',
+    fontVariant: ['tabular-nums'],
+  },
   verdictDetail: {
-    fontSize: 12,
-    lineHeight: 17,
-    color: '#d4d4d8',
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: '#e4e4e7',
+  },
+  summaryMetricsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.10)',
+    gap: 8,
+  },
+  summaryMetric: {
+    flex: 1,
+    minWidth: 0,
+  },
+  summaryMetricDivider: {
+    width: 1,
+    height: 26,
+    backgroundColor: 'rgba(255,255,255,0.10)',
+  },
+  summaryMetricLabel: {
+    fontSize: 10.5,
+    color: '#a1a1aa',
+  },
+  summaryMetricValue: {
+    marginTop: 1,
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#ffffff',
+    fontVariant: ['tabular-nums'],
+  },
+  summaryValueAmber: {
+    color: '#fcd34d',
   },
   nightCard: {
     alignItems: 'center',
@@ -881,47 +931,13 @@ const styles = StyleSheet.create({
     color: '#d4d4d8',
     lineHeight: 17,
   },
-  summaryRow: {
-    flexDirection: 'row',
-    alignItems: 'stretch',
-    gap: 8,
-  },
-  summaryCard: {
-    flex: 1,
-    minWidth: 0,
+  radarCard: {
     padding: 11,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.10)',
-    backgroundColor: 'rgba(255,255,255,0.05)',
-  },
-  summaryLabel: {
-    fontSize: 11.5,
-    color: '#a1a1aa',
-  },
-  summaryValue: {
-    marginTop: 3,
-    fontSize: 13.5,
-    fontWeight: '700',
-    color: '#ffffff',
-    fontVariant: ['tabular-nums'],
-  },
-  summaryValueAmber: {
-    color: '#fcd34d',
-  },
-  summarySub: {
-    marginTop: 2,
-    fontSize: 11,
-    color: '#d4d4d8',
-    fontVariant: ['tabular-nums'],
-  },
-  radarCard: {
-    padding: 12,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.10)',
+    borderColor: 'rgba(255,255,255,0.12)',
     backgroundColor: 'rgba(255,255,255,0.04)',
-    gap: 10,
+    gap: 8,
   },
   radarHeader: {
     flexDirection: 'row',
@@ -945,7 +961,7 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 12,
+    gap: 10,
   },
   radarSvgWrap: {
     alignItems: 'center',
@@ -953,8 +969,8 @@ const styles = StyleSheet.create({
   },
   radarMetaCol: {
     flex: 1,
-    minWidth: 128,
-    gap: 6,
+    minWidth: 122,
+    gap: 5,
   },
   legendItem: {
     flexDirection: 'row',
@@ -1069,13 +1085,14 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     paddingHorizontal: 1,
     borderRadius: 7,
+    overflow: 'visible',
   },
   chartColSelected: {
     backgroundColor: 'rgba(56,189,248,0.20)',
   },
   barPct: {
-    fontSize: 8.5,
-    color: '#a1a1aa',
+    fontSize: 9.5,
+    color: '#d4d4d8',
     fontVariant: ['tabular-nums'],
   },
   barPctSelected: {
@@ -1100,10 +1117,13 @@ const styles = StyleSheet.create({
     color: '#a1a1aa',
   },
   barLabel: {
-    fontSize: 8.5,
+    fontSize: 9.5,
     color: '#d4d4d8',
     fontVariant: ['tabular-nums'],
-    minHeight: 11,
+    minHeight: 12,
+    minWidth: 34,
+    marginHorizontal: -6,
+    textAlign: 'center',
   },
   activeBox: {
     gap: 6,

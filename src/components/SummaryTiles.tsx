@@ -326,7 +326,7 @@ export function SummaryTiles({ hourly, currentIdx, airQuality }: SummaryTilesPro
             <Text style={styles.tileLabel}>Wiatr</Text>
             <Icon
               name="chevron-down"
-              size={10}
+              size={12}
               color="#a1a1aa"
               style={expanded === 'wind' ? { transform: [{ rotate: '180deg' }] } : undefined}
             />
@@ -352,7 +352,7 @@ export function SummaryTiles({ hourly, currentIdx, airQuality }: SummaryTilesPro
             <Text style={styles.tileLabel}>Powietrze</Text>
             <Icon
               name="chevron-down"
-              size={10}
+              size={12}
               color="#a1a1aa"
               style={expanded === 'aqi' ? { transform: [{ rotate: '180deg' }] } : undefined}
             />
@@ -393,12 +393,13 @@ const styles = StyleSheet.create({
   tile: {
     flex: 1,
     minWidth: 0,
-    borderRadius: 12,
+    borderRadius: 14,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
-    backgroundColor: 'rgba(255,255,255,0.04)',
-    paddingHorizontal: 10,
-    paddingVertical: 3,
+    borderColor: 'rgba(255,255,255,0.13)',
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    gap: 3,
     justifyContent: 'space-between',
   },
   tileTop: {
@@ -406,37 +407,35 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 4,
-    height: 11,
   },
   tileLabel: {
-    fontSize: 9,
-    lineHeight: 11,
-    fontWeight: '500',
-    color: '#a1a1aa',
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '600',
+    color: '#d4d4d8',
   },
   valueRow: {
     flexDirection: 'row',
     alignItems: 'baseline',
     gap: 4,
-    height: 19,
   },
   tileValue: {
-    fontSize: 17,
-    lineHeight: 19,
+    fontSize: 20,
+    lineHeight: 24,
     fontWeight: '700',
     color: '#f4f4f5',
     fontVariant: ['tabular-nums'],
   },
   tileUnit: {
-    fontSize: 9,
-    lineHeight: 10,
+    fontSize: 11,
+    lineHeight: 14,
     fontWeight: '400',
-    color: '#a1a1aa',
+    color: '#d4d4d8',
   },
   tileSub: {
-    fontSize: 9,
-    lineHeight: 11,
-    color: '#d4d4d8',
+    fontSize: 11,
+    lineHeight: 14,
+    color: '#e4e4e7',
   },
   gustStrong: {
     fontWeight: '600',
@@ -486,8 +485,8 @@ const styles = StyleSheet.create({
     padding: 8,
   },
   statLabel: {
-    fontSize: 10,
-    lineHeight: 13,
+    fontSize: 11,
+    lineHeight: 14,
     color: '#a1a1aa',
   },
   statValue: {
@@ -518,7 +517,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   aqiSub: {
-    fontSize: 10,
+    fontSize: 11,
     color: '#a1a1aa',
     marginTop: 1,
   },
@@ -551,7 +550,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   aqiScaleLabel: {
-    fontSize: 9,
+    fontSize: 10.5,
     color: '#a1a1aa',
   },
   chartBox: {
@@ -572,12 +571,12 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   chartHeadStrong: {
-    fontSize: 10,
-    color: '#d4d4d8',
+    fontSize: 11,
+    color: '#e4e4e7',
     fontWeight: '700',
   },
   chartHeadText: {
-    fontSize: 10,
+    fontSize: 11,
     color: '#d4d4d8',
   },
   hitRow: {
@@ -613,7 +612,7 @@ const styles = StyleSheet.create({
     borderRadius: 1,
   },
   legendText: {
-    fontSize: 10,
+    fontSize: 11,
     color: '#d4d4d8',
   },
   activeInfo: {
@@ -622,7 +621,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: 'rgba(255,255,255,0.05)',
-    fontSize: 10,
+    fontSize: 11.5,
     color: '#e0f2fe',
   },
   insightBox: {
@@ -634,8 +633,8 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   insightText: {
-    fontSize: 11,
-    lineHeight: 16,
+    fontSize: 12,
+    lineHeight: 17,
     color: '#d4d4d8',
   },
   insightStrong: {
@@ -643,12 +642,12 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   insightNote: {
-    fontSize: 10,
+    fontSize: 10.5,
     color: '#a1a1aa',
     marginTop: 2,
   },
   footNote: {
-    fontSize: 9,
+    fontSize: 10.5,
     color: '#a1a1aa',
   },
 });

@@ -130,7 +130,7 @@ export function CityScrubberHUD({
 const styles = StyleSheet.create({
   wrap: {
     position: 'absolute',
-    bottom: 66,
+    bottom: 74,
     alignSelf: 'center',
     alignItems: 'center',
     zIndex: 50,

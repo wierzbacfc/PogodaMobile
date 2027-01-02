@@ -26,8 +26,11 @@ const {
 } = require('../.test-dist/lib/solar-ray.js');
 const {
   computeHourlySunPercent,
+  formatCitySubtitle,
   getCurrentHourIndex,
   getLastWeatherHourIndex,
+  getPressureTrend,
+  selectPrecipLabelIndices,
 } = require('../.test-dist/lib/utils.js');
 const {
   buildWidgetSnapshot,
@@ -556,5 +559,53 @@ test('compareVersions, parseSha256Checksum and extractUpdateFromRelease work acc
   assert.equal(
     extractUpdateFromRelease({ tag_name: 'v0.4.0', draft: true, assets: [] }, '0.3.7'),
     null,
+  );
+});
+
+test('selectPrecipLabelIndices spaces labels cleanly and preserves peak probability', () => {
+  const continuous = [61, 75, 90, 100, 100, 99, 94, 87, 78, 71, 66, 63];
+  const picked = [...selectPrecipLabelIndices(continuous, 35)].sort((a, b) => a - b);
+  assert.ok(picked.includes(3), 'should include global peak at index 3');
+  for (let i = 1; i < picked.length; i++) {
+    assert.ok(picked[i] - picked[i - 1] >= 2, `labels ${picked[i - 1]} and ${picked[i]} must be at least 2 apart`);
+  }
+
+  const shortShower = [0, 10, 45, 80, 40, 5, 0];
+  assert.deepEqual([...selectPrecipLabelIndices(shortShower, 35)], [3]);
+
+  const dry = [0, 5, 10, 20, null, 34];
+  assert.equal(selectPrecipLabelIndices(dry, 35).size, 0);
+});
+
+test('getPressureTrend detects rising, falling, steady, forward fallback, and missing values', () => {
+  assert.deepEqual(getPressureTrend([1010, 1011, 1012, 1013], 3), { direction: 'up', label: 'Rośnie', delta: 3 });
+  assert.deepEqual(getPressureTrend([1020, 1018, 1017, 1016], 3), { direction: 'down', label: 'Spada', delta: -4 });
+  assert.deepEqual(getPressureTrend([1015, 1015.5, 1015.2, 1016], 3), { direction: 'steady', label: 'Stabilne', delta: 1 });
+  assert.deepEqual(getPressureTrend([1010, 1011, 1012, 1014], 0), { direction: 'up', label: 'Rośnie', delta: 4 });
+  assert.equal(getPressureTrend([1015], 0), null);
+  assert.equal(getPressureTrend([null, undefined], 0), null);
+  assert.equal(getPressureTrend(undefined, 0), null);
+});
+
+test('formatCitySubtitle avoids repeating city name and handles GPS and Polish regions', () => {
+  assert.equal(
+    formatCitySubtitle({ name: 'Zurych', source: 'manual', admin1: 'Zurych', country: 'Szwajcaria', countryCode: 'CH' }),
+    'Szwajcaria',
+  );
+  assert.equal(
+    formatCitySubtitle({ name: 'Zurych', source: 'manual', admin1: 'zurych' }),
+    '',
+  );
+  assert.equal(
+    formatCitySubtitle({ name: 'Kraków', source: 'manual', admin1: 'województwo małopolskie', country: 'Polska' }),
+    'Małopolskie',
+  );
+  assert.equal(
+    formatCitySubtitle({ name: 'Poznań', source: 'gps', admin1: 'Wielkopolskie' }),
+    'Pozycja GPS',
+  );
+  assert.equal(
+    formatCitySubtitle({ name: 'Poznań', source: 'default', admin1: 'Wielkopolskie' }),
+    'Lokalizacja domyślna',
   );
 });

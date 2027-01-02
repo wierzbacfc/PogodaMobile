@@ -1,5 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { LayoutChangeEvent, PanResponder, Platform, Pressable, StyleSheet, Text, Vibration, View } from 'react-native';
+import {
+  LayoutChangeEvent,
+  PanResponder,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  Vibration,
+  View,
+} from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { SavedLocation, WeatherResult } from '../lib/types';
 import { CityScrubberHUD, SCRUBBER_ITEM_WIDTH } from './CityScrubberHUD';
@@ -47,6 +58,8 @@ export const BottomToolbar = React.memo(function BottomToolbar({
   onOpenCities,
 }: BottomToolbarProps) {
   const insets = useSafeAreaInsets();
+  const { width: winW } = useWindowDimensions();
+  const compact = winW < 350;
   const count = Math.max(1, cities.length || cityCount);
   const maxDots = Math.min(count, 8);
   const [dotsWidth, setDotsWidth] = useState(0);
@@ -147,124 +160,150 @@ export const BottomToolbar = React.memo(function BottomToolbar({
   const showMore = count > showDots;
 
   return (
-    <View style={[styles.outer, { bottom: 14 + Math.max(0, insets.bottom) }]} pointerEvents="box-none">
-      <CityScrubberHUD
-        visible={isScrubbing}
-        cities={cities}
-        initialIndex={scrubInitialIndex}
-        dragDeltaX={dragDeltaX}
-        weatherMap={weatherMap}
+    <>
+      <LinearGradient
+        pointerEvents="none"
+        colors={['rgba(7,10,18,0)', 'rgba(7,10,18,0.78)', 'rgba(7,10,18,0.97)']}
+        locations={[0, 0.55, 1]}
+        style={[styles.bottomFade, { height: 104 + Math.max(0, insets.bottom) }]}
       />
+      <View style={[styles.outer, { bottom: 12 + Math.max(0, insets.bottom) }]} pointerEvents="box-none">
+        <CityScrubberHUD
+          visible={isScrubbing}
+          cities={cities}
+          initialIndex={scrubInitialIndex}
+          dragDeltaX={dragDeltaX}
+          weatherMap={weatherMap}
+        />
 
-      <View style={[styles.dock, isScrubbing && styles.dockScrubbing]}>
-        {/* Left: Landscape Chart */}
-        <Pressable
-          onPress={onOpenLandscape}
-          style={styles.iconBtn}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel="Pełny wykres poziomy"
-          accessibilityHint="Otwiera pełnoekranowy wykres temperatury, wiatru i zachmurzenia"
-        >
-          <Icon name="chart-column-big" size={18} color="#93c5fd" strokeWidth={2.2} />
-        </Pressable>
+        <View style={[styles.dock, compact && styles.dockCompact, isScrubbing && styles.dockScrubbing]}>
+          {/* Left: Landscape Chart */}
+          <Pressable
+            onPress={onOpenLandscape}
+            style={[styles.iconBtn, compact && styles.iconBtnCompact]}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel="Pełny wykres poziomy"
+            accessibilityHint="Otwiera pełnoekranowy wykres temperatury, wiatru i zachmurzenia"
+          >
+            <Icon name="chart-column-big" size={17} color="#93c5fd" strokeWidth={2.2} />
+            <Text style={[styles.btnLabel, compact && styles.btnLabelCompact]} numberOfLines={1}>
+              Wykres
+            </Text>
+          </Pressable>
 
-        {/* Center: City pagination dots & drag scrubbing zone */}
-        <View
-          {...scrubResponder.panHandlers}
-          style={[styles.dotsWrap, compactDots && { gap: tier.gap }]}
-          onLayout={(e: LayoutChangeEvent) => {
-            const width = Math.round(e.nativeEvent.layout.width);
-            setDotsWidth(prev => (Math.abs(prev - width) > 1 ? width : prev));
-          }}
-        >
-          {count > 1
-            ? Array.from({ length: showDots }).map((_, idx) => {
-                const isActive = idx === displayedActiveIndex;
-                const isGps = idx === 0;
-                if (isGps) {
+          {/* Center: City pagination dots & drag scrubbing zone */}
+          <View
+            {...scrubResponder.panHandlers}
+            style={[styles.dotsWrap, compactDots && { gap: tier.gap }]}
+            onLayout={(e: LayoutChangeEvent) => {
+              const width = Math.round(e.nativeEvent.layout.width);
+              setDotsWidth(prev => (Math.abs(prev - width) > 1 ? width : prev));
+            }}
+          >
+            {count > 1
+              ? Array.from({ length: showDots }).map((_, idx) => {
+                  const isActive = idx === displayedActiveIndex;
+                  const isGps = idx === 0;
+                  if (isGps) {
+                    return (
+                      <Pressable
+                        key={idx}
+                        onPress={() => onSelectCityIndex(idx)}
+                        style={[styles.gpsHit, compactDots && { padding: tier.gpsPad }]}
+                        accessibilityLabel="Twoja lokalizacja"
+                      >
+                        <Icon
+                          name="navigation-2"
+                          size={12}
+                          color={isActive ? '#60a5fa' : '#71717a'}
+                          fill={isActive ? '#60a5fa' : 'none'}
+                          strokeWidth={2.2}
+                          style={isActive ? styles.gpsActive : undefined}
+                        />
+                      </Pressable>
+                    );
+                  }
                   return (
                     <Pressable
                       key={idx}
                       onPress={() => onSelectCityIndex(idx)}
-                      style={[styles.gpsHit, compactDots && { padding: tier.gpsPad }]}
-                      accessibilityLabel="Twoja lokalizacja"
+                      style={[styles.dotHit, compactDots && { paddingHorizontal: tier.dotPad }]}
+                      accessibilityLabel={`Miasto ${idx + 1}`}
                     >
-                      <Icon
-                        name="navigation-2"
-                        size={12}
-                        color={isActive ? '#60a5fa' : '#71717a'}
-                        fill={isActive ? '#60a5fa' : 'none'}
-                        strokeWidth={2.2}
-                        style={isActive ? styles.gpsActive : undefined}
+                      <View
+                        style={[
+                          styles.dot,
+                          isActive && styles.dotActive,
+                          isActive && compactDots && { width: tier.activeWidth },
+                        ]}
                       />
                     </Pressable>
                   );
-                }
-                return (
-                  <Pressable
-                    key={idx}
-                    onPress={() => onSelectCityIndex(idx)}
-                    style={[styles.dotHit, compactDots && { paddingHorizontal: tier.dotPad }]}
-                    accessibilityLabel={`Miasto ${idx + 1}`}
-                  >
-                    <View
-                      style={[
-                        styles.dot,
-                        isActive && styles.dotActive,
-                        isActive && compactDots && { width: tier.activeWidth },
-                      ]}
-                    />
-                  </Pressable>
-                );
-              })
-            : null}
-          {showMore ? <Text style={[styles.moreDots, compactDots && { marginLeft: 0 }]}>...</Text> : null}
-        </View>
+                })
+              : null}
+            {showMore ? <Text style={[styles.moreDots, compactDots && { marginLeft: 0 }]}>...</Text> : null}
+          </View>
 
-        {/* Right: Radar + Nasłonecznienie + Cities Menu */}
-        <View style={styles.rightGroup}>
-          <Pressable
-            onPress={onOpenRadar}
-            style={[styles.iconBtn, styles.radarBtn]}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel="Radar opadów"
-          >
-            <Icon name="radar" size={18} color="#7dd3fc" strokeWidth={2.2} />
-          </Pressable>
+          {/* Right: Radar + Nasłonecznienie + Cities Menu */}
+          <View style={[styles.rightGroup, compact && styles.rightGroupCompact]}>
+            <Pressable
+              onPress={onOpenRadar}
+              style={[styles.iconBtn, compact && styles.iconBtnCompact, styles.radarBtn]}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel="Radar opadów"
+            >
+              <Icon name="radar" size={17} color="#7dd3fc" strokeWidth={2.2} />
+              <Text style={[styles.btnLabel, compact && styles.btnLabelCompact, { color: '#bae6fd' }]} numberOfLines={1}>
+                Radar
+              </Text>
+            </Pressable>
 
-          <Pressable
-            onPress={onOpenSolar}
-            style={[styles.iconBtn, styles.solarBtn]}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel="Nasłonecznienie"
-          >
-            <Icon name="sun" size={18} color="#fbbf24" strokeWidth={2.3} />
-          </Pressable>
+            <Pressable
+              onPress={onOpenSolar}
+              style={[styles.iconBtn, compact && styles.iconBtnCompact, styles.solarBtn]}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel="Nasłonecznienie"
+            >
+              <Icon name="sun" size={17} color="#fbbf24" strokeWidth={2.3} />
+              <Text style={[styles.btnLabel, compact && styles.btnLabelCompact, { color: '#fde68a' }]} numberOfLines={1}>
+                Słońce
+              </Text>
+            </Pressable>
 
-          <Pressable
-            onPress={onOpenCities}
-            style={styles.iconBtn}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel="Lista miast"
-          >
-            <Icon name="menu" size={18} color="#ffffff" strokeWidth={2.2} />
-          </Pressable>
+            <Pressable
+              onPress={onOpenCities}
+              style={[styles.iconBtn, compact && styles.iconBtnCompact]}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel="Lista miast"
+            >
+              <Icon name="menu" size={17} color="#ffffff" strokeWidth={2.2} />
+              <Text style={[styles.btnLabel, compact && styles.btnLabelCompact]} numberOfLines={1}>
+                Miasta
+              </Text>
+            </Pressable>
+          </View>
         </View>
       </View>
-    </View>
+    </>
   );
 });
 
 const styles = StyleSheet.create({
+  bottomFade: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+  },
   outer: {
     position: 'absolute',
     left: 14,
     right: 14,
-    bottom: 14,
+    bottom: 12,
     alignItems: 'center',
   },
   dock: {
@@ -273,22 +312,27 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 999,
-    backgroundColor: 'rgba(9,9,11,0.95)',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 24,
+    backgroundColor: 'rgba(10,12,18,0.96)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.15)',
+    borderColor: 'rgba(255,255,255,0.16)',
     boxShadow: '0px 10px 18px rgba(0, 0, 0, 0.7)',
+  },
+  dockCompact: {
+    paddingHorizontal: 8,
   },
   dockScrubbing: {
     borderColor: 'rgba(96,165,250,0.55)',
     boxShadow: '0px 10px 24px rgba(59, 130, 246, 0.35)',
   },
   iconBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    minWidth: 48,
+    height: 44,
+    borderRadius: 16,
+    paddingHorizontal: 4,
+    gap: 2,
     backgroundColor: 'rgba(255,255,255,0.10)',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.15)',
@@ -296,6 +340,19 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     flexShrink: 0,
     boxShadow: '0px 3px 6px rgba(0, 0, 0, 0.35)',
+  },
+  iconBtnCompact: {
+    minWidth: 44,
+    paddingHorizontal: 3,
+  },
+  btnLabel: {
+    fontSize: 9.5,
+    lineHeight: 11,
+    fontWeight: '600',
+    color: '#e4e4e7',
+  },
+  btnLabelCompact: {
+    fontSize: 9,
   },
   radarBtn: {
     backgroundColor: 'rgba(14,165,233,0.15)',
@@ -352,6 +409,9 @@ const styles = StyleSheet.create({
   rightGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
+  },
+  rightGroupCompact: {
+    gap: 4,
   },
 });

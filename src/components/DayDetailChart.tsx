@@ -24,7 +24,7 @@ interface DayDetailChartProps {
   onHorizontalLock?: (locked: boolean) => void;
 }
 
-const COL_WIDTH = 34;
+const COL_WIDTH = 38;
 const SVG_HEIGHT = 64;
 
 export function DayDetailChart({ dateStr, isToday, currentIdx, hourly, onHorizontalLock }: DayDetailChartProps) {
@@ -302,64 +302,68 @@ export function DayDetailChart({ dateStr, isToday, currentIdx, hourly, onHorizon
           </View>
 
           <View style={styles.hudGrid}>
-            <View style={styles.hudTile}>
-              <View style={styles.hudTileHead}>
-                <Icon name="cloud" size={10} color="#cbd5e1" strokeWidth={2.2} />
-                <Text style={styles.hudTileLabel} numberOfLines={1}>CHMURY</Text>
-              </View>
-              <Text style={styles.hudTileVal}>{activeHour.cloudCover}%</Text>
-              <Text style={styles.hudTileSub} numberOfLines={1}>
-                {getCloudCoverInfo(activeHour.cloudCover).label}
-              </Text>
-            </View>
-
-            <View style={styles.hudTile}>
-              <View style={styles.hudTileHead}>
-                <Icon name="droplets" size={10} color="#22d3ee" strokeWidth={2.2} />
-                <Text style={styles.hudTileLabel} numberOfLines={1}>OPADY</Text>
-              </View>
-              <Text style={[styles.hudTileVal, { color: '#67e8f9' }]}>
-                {activeHour.hasPrecipAmount ? `${activeHour.precipAmount.toFixed(1)} mm` : '— mm'}
-              </Text>
-              <Text style={[styles.hudTileSub, { color: 'rgba(103,232,249,0.9)' }]} numberOfLines={1}>
-                {activeHour.precipProb === null ? 'Brak szans' : `${formatPrecipitationProbability(activeHour.precipProb)} szans`}
-              </Text>
-            </View>
-
-            <View style={styles.hudTile}>
-              <View style={styles.hudTileHead}>
-                <Icon name="wind" size={10} color="#34d399" strokeWidth={2.2} />
-                <Text style={styles.hudTileLabel} numberOfLines={1}>WIATR</Text>
-              </View>
-              <View style={styles.hudWindValRow}>
-                <Icon
-                  name="arrow-up"
-                  size={9}
-                  color="#34d399"
-                  strokeWidth={3}
-                  style={{ transform: [{ rotate: `${activeHour.windDir + 180}deg` }] }}
-                />
-                <Text style={[styles.hudTileVal, { color: '#6ee7b7' }]} numberOfLines={1}>
-                  {activeHour.windSpeed}
-                  <Text style={styles.hudUnit}> km/h</Text>
+            <View style={styles.hudRow}>
+              <View style={styles.hudTile}>
+                <View style={styles.hudTileHead}>
+                  <Icon name="cloud" size={12} color="#cbd5e1" strokeWidth={2.2} />
+                  <Text style={styles.hudTileLabel} numberOfLines={1}>CHMURY</Text>
+                </View>
+                <Text style={styles.hudTileVal}>{activeHour.cloudCover}%</Text>
+                <Text style={styles.hudTileSub} numberOfLines={1}>
+                  {getCloudCoverInfo(activeHour.cloudCover).label}
                 </Text>
               </View>
-              <Text style={[styles.hudTileSub, { color: 'rgba(52,211,153,0.9)' }]} numberOfLines={1}>
-                por. {activeHour.windGusts} km/h
-              </Text>
+
+              <View style={styles.hudTile}>
+                <View style={styles.hudTileHead}>
+                  <Icon name="droplets" size={12} color="#22d3ee" strokeWidth={2.2} />
+                  <Text style={styles.hudTileLabel} numberOfLines={1}>OPADY</Text>
+                </View>
+                <Text style={[styles.hudTileVal, { color: '#67e8f9' }]}>
+                  {activeHour.hasPrecipAmount ? `${activeHour.precipAmount.toFixed(1)} mm` : '— mm'}
+                </Text>
+                <Text style={[styles.hudTileSub, { color: 'rgba(103,232,249,0.92)' }]} numberOfLines={1}>
+                  {activeHour.precipProb === null ? 'Brak szans' : `${formatPrecipitationProbability(activeHour.precipProb)} szans`}
+                </Text>
+              </View>
             </View>
 
-            <View style={styles.hudTile}>
-              <View style={styles.hudTileHead}>
-                <Icon name="gauge" size={10} color="#fbbf24" strokeWidth={2.2} />
-                <Text style={styles.hudTileLabel} numberOfLines={1}>WARUNKI</Text>
+            <View style={styles.hudRow}>
+              <View style={styles.hudTile}>
+                <View style={styles.hudTileHead}>
+                  <Icon name="wind" size={12} color="#34d399" strokeWidth={2.2} />
+                  <Text style={styles.hudTileLabel} numberOfLines={1}>WIATR</Text>
+                </View>
+                <View style={styles.hudWindValRow}>
+                  <Icon
+                    name="arrow-up"
+                    size={11}
+                    color="#34d399"
+                    strokeWidth={3}
+                    style={{ transform: [{ rotate: `${activeHour.windDir + 180}deg` }] }}
+                  />
+                  <Text style={[styles.hudTileVal, { color: '#6ee7b7' }]} numberOfLines={1}>
+                    {activeHour.windSpeed}
+                    <Text style={styles.hudUnit}> km/h</Text>
+                  </Text>
+                </View>
+                <Text style={[styles.hudTileSub, { color: 'rgba(52,211,153,0.92)' }]} numberOfLines={1}>
+                  por. {activeHour.windGusts} km/h
+                </Text>
               </View>
-              <Text style={styles.hudTileVal} numberOfLines={1}>
-                {activeHour.humidity}%<Text style={styles.hudUnit}> wilg.</Text>
-              </Text>
-              <Text style={styles.hudTileSub} numberOfLines={1}>
-                {activeHour.pressure} hPa{activeHour.uvIndex > 0 ? ` · UV ${activeHour.uvIndex}` : ''}
-              </Text>
+
+              <View style={styles.hudTile}>
+                <View style={styles.hudTileHead}>
+                  <Icon name="gauge" size={12} color="#fbbf24" strokeWidth={2.2} />
+                  <Text style={styles.hudTileLabel} numberOfLines={1}>WARUNKI</Text>
+                </View>
+                <Text style={styles.hudTileVal} numberOfLines={1}>
+                  {activeHour.humidity}%<Text style={styles.hudUnit}> wilg.</Text>
+                </Text>
+                <Text style={styles.hudTileSub} numberOfLines={1}>
+                  {activeHour.pressure} hPa{activeHour.uvIndex > 0 ? ` · UV ${activeHour.uvIndex}` : ''}
+                </Text>
+              </View>
             </View>
           </View>
         </View>
@@ -573,32 +577,32 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   title: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '700',
-    letterSpacing: 0.7,
+    letterSpacing: 0.6,
     color: '#ffffff',
   },
   rangePill: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 6,
+    paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: 6,
-    backgroundColor: 'rgba(255,255,255,0.05)',
+    backgroundColor: 'rgba(255,255,255,0.06)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.10)',
+    borderColor: 'rgba(255,255,255,0.12)',
   },
   rangeMax: {
-    fontSize: 9,
+    fontSize: 11,
     fontWeight: '700',
     color: '#fcd34d',
   },
   rangeSlash: {
-    fontSize: 9,
+    fontSize: 10.5,
     color: '#a1a1aa',
   },
   rangeMin: {
-    fontSize: 9,
+    fontSize: 11,
     fontWeight: '600',
     color: '#67e8f9',
   },
@@ -630,7 +634,7 @@ const styles = StyleSheet.create({
     color: '#34d399',
   },
   legendText: {
-    fontSize: 9,
+    fontSize: 10.5,
     fontWeight: '500',
   },
   hud: {
@@ -667,13 +671,13 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(34,211,238,0.32)',
   },
   hudTimeText: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '900',
     color: '#67e8f9',
     letterSpacing: 0.4,
   },
   hudDayNight: {
-    fontSize: 7.5,
+    fontSize: 9.5,
     fontWeight: '600',
     color: '#a1a1aa',
     marginTop: 2,
@@ -692,13 +696,13 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   hudCondLabel: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '700',
     color: '#ffffff',
   },
   hudTempLine: {
     marginTop: 1,
-    fontSize: 10,
+    fontSize: 11.5,
   },
   hudTempBold: {
     fontWeight: '700',
@@ -718,52 +722,56 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   hudGrid: {
-    flexDirection: 'row',
-    gap: 4,
-    paddingTop: 6,
+    flexDirection: 'column',
+    gap: 6,
+    paddingTop: 8,
     borderTopWidth: 1,
     borderTopColor: 'rgba(255,255,255,0.10)',
+  },
+  hudRow: {
+    flexDirection: 'row',
+    gap: 6,
   },
   hudTile: {
     flex: 1,
     minWidth: 0,
-    padding: 5,
-    borderRadius: 8,
-    backgroundColor: 'rgba(255,255,255,0.04)',
+    padding: 8,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255,255,255,0.05)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.06)',
-    gap: 2,
+    borderColor: 'rgba(255,255,255,0.08)',
+    gap: 3,
   },
   hudTileHead: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 3,
+    gap: 4,
   },
   hudTileLabel: {
-    fontSize: 7.5,
+    fontSize: 10.5,
     fontWeight: '700',
-    color: '#a1a1aa',
+    color: '#d4d4d8',
     flexShrink: 1,
   },
   hudTileVal: {
-    fontSize: 11,
+    fontSize: 14,
     fontWeight: '800',
     color: '#ffffff',
   },
   hudUnit: {
-    fontSize: 7.5,
+    fontSize: 10.5,
     fontWeight: '400',
-    color: '#a1a1aa',
+    color: '#d4d4d8',
   },
   hudWindValRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 2,
+    gap: 3,
   },
   hudTileSub: {
-    fontSize: 7.5,
+    fontSize: 11,
     fontWeight: '500',
-    color: '#d4d4d8',
+    color: '#e4e4e7',
   },
   rowStrip: {
     flexDirection: 'row',
@@ -793,8 +801,8 @@ const styles = StyleSheet.create({
     borderColor: '#67e8f9',
   },
   hourBtnText: {
-    fontSize: 10,
-    lineHeight: 13,
+    fontSize: 11,
+    lineHeight: 14,
   },
   hourTextDay: {
     color: '#e4e4e7',
@@ -845,7 +853,7 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   precipMm: {
-    fontSize: 8.5,
+    fontSize: 10,
     fontWeight: '800',
     color: '#67e8f9',
     marginBottom: 1,
@@ -857,19 +865,19 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(103,232,249,0.5)',
   },
   precipProbSmall: {
-    fontSize: 7.5,
+    fontSize: 9.5,
     fontWeight: '600',
     color: '#a5f3fc',
     marginTop: 1,
   },
   precipProbOnly: {
-    fontSize: 8,
+    fontSize: 10,
     fontWeight: '600',
     color: '#67e8f9',
     marginBottom: 1,
   },
   precipDry: {
-    fontSize: 8,
+    fontSize: 9.5,
     color: '#a1a1aa',
     marginBottom: 1,
   },
@@ -899,9 +907,9 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   windNum: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '800',
-    lineHeight: 11,
+    lineHeight: 13,
   },
   windTrack: {
     width: 18,
